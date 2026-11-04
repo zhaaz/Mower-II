@@ -296,9 +296,24 @@ Optional kann nach einer Markierung erneut der Reflektor gemessen werden. Die
 Projektdatei kann dazu Messposition, Abweichungen, Gültigkeit, Warnungen und die
 Anzahl der Messversuche speichern.
 
+Nach einem Absteckauftrag zeigt der Dialog für jeden bearbeiteten Punkt an, ob
+er markiert und gemessen, nur markiert oder nicht bearbeitet werden konnte.
+Schlägt ausschließlich die Kontrollmessung fehl, bleibt der Punkt als markiert
+gespeichert und der Auftrag wird mit den weiteren Punkten fortgesetzt.
+
 Bereits markierte Punkte können im Absteckdialog jederzeit erneut ausgewählt
 werden. Vor dem erneuten Markieren muss bestätigt werden, dass vorhandene
 automatische Kontrollmesswerte des Punkts ersetzt werden.
+
+Mit **Absteckposition anzeigen** kann genau ein erreichbarer Punkt vorab
+angefahren werden. Der Roboter fährt in sicherer Höhe zur XY-Position und senkt
+den Stift dort ohne Markierungsform oder Beschriftung auf `Z_CLEAR`. Nach der
+Sichtprüfung stehen **Abbrechen**, **Markierung durchführen** und **Nur Punkt
+markieren** zur Verfügung. Abbrechen hebt den Stift ohne Markierung auf
+`Z_TRAVEL`. Die geplante Markierung verwendet Form, Beschriftung und optionale
+Kontrollmessung des Absteckdialogs. **Nur Punkt markieren** fährt einmal auf
+`Z_MARK` und anschließend auf `Z_TRAVEL`, ohne eine Form oder Beschriftung zu
+zeichnen.
 
 Die zuletzt im Absteckdialog gewählte Beschriftungsart (`Keine`,
 `Punktnummer` oder `Bemerkung`) wird in der Config gespeichert und beim
@@ -628,7 +643,7 @@ Verbindungen erst nach dem Trennen und erneuten Verbinden wirksam.
 
 | Abschnitt | Wichtige Felder | Bedeutung |
 | --- | --- | --- |
-| `xyz` | `port`, `baudrate` | Serielle Verbindung |
+| `xyz` | `port`, `baudrate`, `feedrate_z` | Serielle Verbindung und separate Geschwindigkeit reiner Z-Fahrten |
 |  | `x_min/max`, `y_min/max`, `z_min/max` | Zulässiger Arbeitsraum |
 |  | `default_feedrate`, `fast_feedrate` | Fahrgeschwindigkeiten |
 |  | `tolerance_mm` | Positionstoleranz |

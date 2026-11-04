@@ -211,7 +211,7 @@ class MarkerHeightCalibrationDialog:
         if step is None:
             return
 
-        feed = float(getattr(CONFIG.xyz, "default_feedrate", 900.0))
+        feed = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
         dz = sign * step
         self.log(f"Markerhöhe: Jog Z dZ={dz:.3f} mm, Feedrate={feed:.0f}")
         if self.set_current_action:
@@ -247,7 +247,7 @@ class MarkerHeightCalibrationDialog:
             )
             return
 
-        feedrate = float(getattr(CONFIG.xyz, "default_feedrate", 900.0))
+        feedrate = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
         self.log(
             f"Z_MARK gesetzt: fahre den Stift auf Z_TRAVEL={z_travel:.3f} mm."
         )
@@ -432,7 +432,7 @@ class MarkerHeightCalibrationDialog:
             )
             return False
 
-        feedrate = float(getattr(CONFIG.xyz, "default_feedrate", 900.0))
+        feedrate = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
         self.log(f"Fahre {reason} auf sichere Höhe: Z={safe_z:.3f} mm, Feedrate={feedrate:.0f}.")
         if self.set_current_action:
             self.set_current_action(f"Markerhöhen-Kalibrierung: fahre auf sichere Höhe Z={safe_z:.3f} mm.")

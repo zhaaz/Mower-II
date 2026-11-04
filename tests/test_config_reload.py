@@ -66,6 +66,16 @@ class ConfigReloadTests(unittest.TestCase):
         ):
             mower_config.validate_config(candidate)
 
+    def test_z_feedrate_must_be_positive(self) -> None:
+        candidate = copy.deepcopy(self.active_config)
+        candidate.xyz.feedrate_z = 0.0
+
+        with self.assertRaisesRegex(
+            mower_config.ConfigValidationError,
+            "xyz.feedrate_z",
+        ):
+            mower_config.validate_config(candidate)
+
 
 if __name__ == "__main__":
     unittest.main()

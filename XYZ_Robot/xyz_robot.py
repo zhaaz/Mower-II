@@ -236,14 +236,19 @@ class XYZRobot:
             return float(CONFIG.marker.z_travel_mm)
         return self._configured_z_mark() + 10.0
 
+    def _configured_feedrate_z(self) -> float:
+        if CONFIG is not None and hasattr(CONFIG, "xyz"):
+            return float(getattr(CONFIG.xyz, "feedrate_z", self.DEFAULT_FEEDRATE_Z))
+        return self.DEFAULT_FEEDRATE_Z
+
     def z_to_mark(self):
-        return self.move_absolute(z=self._configured_z_mark(), feedrate=self.DEFAULT_FEEDRATE_Z)
+        return self.move_absolute(z=self._configured_z_mark(), feedrate=self._configured_feedrate_z())
 
     def z_to_travel(self):
-        return self.move_absolute(z=self._configured_z_travel(), feedrate=self.DEFAULT_FEEDRATE_Z)
+        return self.move_absolute(z=self._configured_z_travel(), feedrate=self._configured_feedrate_z())
 
     def z_to_clear(self):
-        return self.move_absolute(z=self._configured_z_clear(), feedrate=self.DEFAULT_FEEDRATE_Z)
+        return self.move_absolute(z=self._configured_z_clear(), feedrate=self._configured_feedrate_z())
 
     def move_xy_travel_relative(self, dx=None, dy=None):
         return self.move_relative(dx=dx, dy=dy, feedrate=self.DEFAULT_FEEDRATE_XY)

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import math
+from dataclasses import dataclass
 from datetime import datetime
 import queue
 import threading
@@ -49,6 +50,18 @@ LABEL_OPTIONS = (LABEL_NONE, LABEL_POINT_NAME, LABEL_REMARK)
 
 AUTO_MEASURE_RETRY_D2D_THRESHOLD_MM = 2.0
 AUTO_MEASURE_MAX_ATTEMPTS = 2
+
+
+@dataclass(frozen=True)
+class MarkingOutcome:
+    point_name: str
+    message: str
+
+
+def format_marking_summary(outcomes: list[MarkingOutcome]) -> str:
+    return "Absteckung abgeschlossen:\n\n" + "\n".join(
+        outcome.message for outcome in outcomes
+    )
 
 
 def show_point_marking_dialog(
@@ -293,7 +306,7 @@ class PointMarkingDialog:
 
         button_frame = ttk.Frame(root)
         button_frame.grid(row=4, column=0, sticky="ew")
-        for col in range(3):
+        for col in range(4):
             button_frame.grid_columnconfigure(col, weight=1)
 
         self.btn_close = ttk.Button(
@@ -304,13 +317,21 @@ class PointMarkingDialog:
         )
         self.btn_close.grid(row=0, column=0, padx=(0, 6), sticky="ew")
 
+        self.btn_preview = ttk.Button(
+            button_frame,
+            text="Absteckposition anzeigen",
+            command=self.preview_selected_point,
+            style="PointMarking.TButton",
+        )
+        self.btn_preview.grid(row=0, column=1, padx=6, sticky="ew")
+
         self.btn_selected = ttk.Button(
             button_frame,
             text="Ausgewählte markieren",
             command=self.mark_selected_points,
             style="PointMarking.TButton",
         )
-        self.btn_selected.grid(row=0, column=1, padx=6, sticky="ew")
+        self.btn_selected.grid(row=0, column=2, padx=6, sticky="ew")
 
         self.btn_all = ttk.Button(
             button_frame,
@@ -318,7 +339,7 @@ class PointMarkingDialog:
             command=self.mark_all_markable_points,
             style="PointMarking.TButton",
         )
-        self.btn_all.grid(row=0, column=2, padx=(6, 0), sticky="ew")
+        self.btn_all.grid(row=0, column=3, padx=(6, 0), sticky="ew")
 
     def _populate_table(self) -> None:
         for item in self.tree.get_children():
@@ -354,18 +375,21 @@ class PointMarkingDialog:
         self.log("Punktmarkierdialog geöffnet.")
 
     def update_buttons(self) -> None:
-        has_selected_markable = any(
+        selected_markable_count = sum(
             iid in self.selected_iids and self._result_can_be_marked(self.result_by_iid[iid])
             for iid in self.result_by_iid
         )
+        has_selected_markable = selected_markable_count > 0
         has_markable = any(self._result_can_be_marked(result) for result in self.reachable_results)
 
         state_selected = "normal" if has_selected_markable and not self.workflow_running else "disabled"
+        state_preview = "normal" if selected_markable_count == 1 and not self.workflow_running else "disabled"
         state_all = "normal" if has_markable and not self.workflow_running else "disabled"
         state_close = "normal"
         close_text = "Abbrechen" if self.workflow_running else "Schließen"
 
         self.btn_selected.configure(state=state_selected)
+        self.btn_preview.configure(state=state_preview)
         self.btn_all.configure(state=state_all)
         self.btn_close.configure(state=state_close, text=close_text)
         try:
@@ -423,6 +447,143 @@ class PointMarkingDialog:
     # --------------------------------------------------
     # Marking workflow
     # --------------------------------------------------
+
+    def preview_selected_point(self) -> None:
+        if self.workflow_running:
+            return
+        selected_results = [
+            self.result_by_iid[iid]
+            for iid in self.result_by_iid
+            if iid in self.selected_iids
+        ]
+        if len(selected_results) != 1:
+            messagebox.showinfo(
+                "Absteckposition anzeigen",
+                "Bitte genau einen Punkt auswählen.",
+                parent=self.window,
+            )
+            return
+
+        try:
+            self._validate_runtime_state()
+            self._validated_marker_z_heights()
+        except (ValueError, RuntimeError) as exc:
+            messagebox.showerror("Absteckposition anzeigen", str(exc), parent=self.window)
+            return
+
+        self.workflow_running = True
+        self.abort_event.clear()
+        self.update_buttons()
+        result = selected_results[0]
+        self.log(f"Absteckposition anzeigen: {result.name}.")
+        self.workflow_thread = threading.Thread(
+            target=self._preview_thread_main,
+            args=(result,),
+            daemon=True,
+        )
+        self.workflow_thread.start()
+
+    def _preview_thread_main(self, result: PointReachability) -> None:
+        release_event = threading.Event()
+        decision = {"action": "cancel"}
+        outcomes: list[MarkingOutcome] = []
+        try:
+            self._validate_runtime_state()
+            refreshed = evaluate_points_reachability(
+                points=[result.point],
+                trafo_manager=self.trafo_manager,
+                config=CONFIG,
+                log=self.log,
+                debug=True,
+            )[0]
+            if not refreshed.reachable:
+                raise RuntimeError(
+                    f"{result.name} ist nicht mehr erreichbar: {refreshed.reason}"
+                )
+
+            z_mark_mm, z_clear_mm, z_travel_mm = self._validated_marker_z_heights()
+            feedrate_xy = float(getattr(CONFIG.xyz, "default_feedrate", 3000.0))
+            feedrate_z = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
+            self.send_robot_command(
+                "move_absolute",
+                timeout_s=60.0,
+                z=z_travel_mm,
+                feedrate=feedrate_z,
+            )
+            self.send_robot_command(
+                "move_absolute",
+                timeout_s=120.0,
+                x=float(refreshed.robot_x),
+                y=float(refreshed.robot_y),
+                feedrate=feedrate_xy,
+            )
+            self.send_robot_command(
+                "move_absolute",
+                timeout_s=60.0,
+                z=z_clear_mm,
+                feedrate=feedrate_z,
+            )
+            self.log(
+                f"{result.name}: Absteckposition erreicht; Stift auf Z_CLEAR abgesenkt."
+            )
+            self.gui_queue.put(("preview_ready", (result, release_event, decision)))
+            while not release_event.wait(0.1):
+                self.check_abort()
+
+            if decision["action"] == "point_only":
+                self.send_robot_command(
+                    "move_absolute",
+                    timeout_s=60.0,
+                    z=z_mark_mm,
+                    feedrate=feedrate_z,
+                )
+                try:
+                    result.point.marked = True
+                except Exception:
+                    pass
+                self._increment_marking_count(result.point)
+                self._clear_mark_measurement(result.point)
+                self._set_marking_state(result.point, "completed")
+                self._checkpoint(
+                    f"{result.name}: nur Punkt markiert",
+                    None,
+                )
+                outcomes.append(
+                    MarkingOutcome(
+                        result.name,
+                        f"{result.name}: nur Punkt markiert",
+                    )
+                )
+                self.gui_queue.put(("points_changed", None))
+        except InterruptedError:
+            self.log("Positionsanzeige abgebrochen.")
+        except Exception as exc:
+            self.log(f"FEHLER bei Positionsanzeige: {exc}")
+            self.gui_queue.put(("error", str(exc)))
+        finally:
+            try:
+                _, _, z_travel_mm = self._validated_marker_z_heights()
+                feedrate = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
+                self.send_robot_command(
+                    "move_absolute",
+                    timeout_s=60.0,
+                    z=z_travel_mm,
+                    feedrate=feedrate,
+                )
+                self.log("Positionsanzeige beendet: Stift auf Z_TRAVEL angehoben.")
+            except Exception as exc:
+                self.log(f"WARNUNG: Stift konnte nicht auf Z_TRAVEL angehoben werden: {exc}")
+            self.gui_queue.put(
+                (
+                    "workflow_finished",
+                    {
+                        "kind": "preview",
+                        "action": decision["action"],
+                        "result": result,
+                        "outcomes": outcomes,
+                    },
+                )
+            )
 
     def mark_selected_points(self) -> None:
         selected_results = [
@@ -505,6 +666,7 @@ class PointMarkingDialog:
         ))
 
     def _marking_thread_main(self, selected_results: list[PointReachability]) -> None:
+        outcomes: list[MarkingOutcome] = []
         try:
             total = len(selected_results)
             for index, result in enumerate(selected_results, start=1):
@@ -521,6 +683,12 @@ class PointMarkingDialog:
 
                 if not refreshed.reachable:
                     self.log(f"{result.name}: wird übersprungen, nicht mehr erreichbar ({refreshed.reason}).")
+                    outcomes.append(
+                        MarkingOutcome(
+                            result.name,
+                            f"{result.name}: nicht markiert – nicht mehr erreichbar",
+                        )
+                    )
                     continue
 
                 was_marked = bool(getattr(result.point, "marked", False))
@@ -592,22 +760,44 @@ class PointMarkingDialog:
                         f"Markierung {result.name} abgeschlossen, Kontrollmessung fehlgeschlagen",
                         None,
                     )
-                    raise
+                    self.log(f"{result.name}: markiert, Messung nicht möglich: {exc}")
+                    outcomes.append(
+                        MarkingOutcome(
+                            result.name,
+                            f"{result.name}: markiert, Messung nicht möglich",
+                        )
+                    )
+                    self.gui_queue.put(("points_changed", None))
+                    continue
 
                 self._set_marking_state(result.point, "completed")
                 self._checkpoint(f"Markierung {result.name} vollständig abgeschlossen", None)
                 self.log(f"{result.name}: markiert.")
+                if self.measure_after_marking_var.get():
+                    outcomes.append(
+                        MarkingOutcome(
+                            result.name,
+                            f"{result.name}: markiert und gemessen",
+                        )
+                    )
+                else:
+                    outcomes.append(
+                        MarkingOutcome(result.name, f"{result.name}: markiert"),
+                    )
                 self.gui_queue.put(("points_changed", None))
 
             self.log("Markierung abgeschlossen.")
 
         except InterruptedError:
             self.log("Markierung abgebrochen.")
+            outcomes.append(MarkingOutcome("", "Absteckung durch Bedienperson abgebrochen"))
         except Exception as exc:
             self.log(f"FEHLER: {exc}")
             self.gui_queue.put(("error", str(exc)))
         finally:
-            self.gui_queue.put(("workflow_finished", None))
+            self.gui_queue.put(
+                ("workflow_finished", {"kind": "marking", "outcomes": outcomes})
+            )
 
     def on_align_to_tracker_axes_changed(self) -> None:
         enabled = bool(self.align_to_tracker_axes_var.get())
@@ -665,7 +855,7 @@ class PointMarkingDialog:
 
         z_mark_mm, z_clear_mm, _z_travel_mm = self._validated_marker_z_heights()
         z_measure_mm = z_clear_mm
-        feedrate = float(getattr(CONFIG.xyz, "default_feedrate", 6000.0))
+        feedrate = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
         tolerance_mm = float(getattr(CONFIG.xyz, "tolerance_mm", 0.05))
 
         self.log(
@@ -687,7 +877,7 @@ class PointMarkingDialog:
     def move_to_z_travel_after_measurement(self, name: str) -> None:
         try:
             z_travel = float(getattr(CONFIG.marker, "z_travel_mm", 176.0))
-            feedrate = float(getattr(CONFIG.xyz, "default_feedrate", 6000.0))
+            feedrate = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
             self.send_robot_command(
                 "move_absolute",
                 timeout_s=120.0,
@@ -1117,8 +1307,27 @@ class PointMarkingDialog:
                     self.workflow_running = False
                     self.refresh_after_point_change()
                     self.update_buttons()
-                    if self.on_finished:
-                        self.on_finished()
+                    operation_kind = payload.get("kind") if isinstance(payload, dict) else None
+                    if operation_kind == "marking":
+                        self.show_marking_summary(payload.get("outcomes", []))
+                        if self.on_finished:
+                            self.on_finished()
+                    elif operation_kind == "preview":
+                        action = payload.get("action")
+                        if action == "planned_marking":
+                            result = payload.get("result")
+                            if result is not None:
+                                self.start_marking([result])
+                        elif action == "point_only":
+                            self.show_marking_summary(payload.get("outcomes", []))
+                            if self.on_finished:
+                                self.on_finished()
+                elif kind == "preview_ready":
+                    result, release_event, decision = payload
+                    try:
+                        decision["action"] = self.ask_preview_action(result)
+                    finally:
+                        release_event.set()
                 elif kind == "warning":
                     messagebox.showwarning("Punkte markieren", str(payload), parent=self.window)
                 elif kind == "error":
@@ -1128,6 +1337,83 @@ class PointMarkingDialog:
 
         if not self.closed:
             self.window.after(100, self.process_gui_queue)
+
+    def show_marking_summary(self, outcomes: list[MarkingOutcome]) -> None:
+        if not outcomes:
+            return
+        messagebox.showinfo(
+            "Absteckung abgeschlossen",
+            format_marking_summary(outcomes),
+            parent=self.window,
+        )
+
+    def ask_preview_action(self, result: PointReachability) -> str:
+        selected_action = {"value": "cancel"}
+        dialog = tk.Toplevel(self.window)
+        dialog.title("Absteckposition anzeigen")
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+
+        frame = ttk.Frame(dialog, padding=16)
+        frame.grid(row=0, column=0, sticky="nsew")
+        frame.grid_columnconfigure(0, weight=1)
+
+        ttk.Label(
+            frame,
+            text=(
+                f"{result.name}: Der Stift steht auf der Absteckposition "
+                "und ist auf Z_CLEAR abgesenkt.\n\n"
+                "Wie soll fortgefahren werden?"
+            ),
+            justify="left",
+            wraplength=520,
+        ).grid(row=0, column=0, columnspan=3, sticky="w", pady=(0, 16))
+
+        def finish(action: str) -> None:
+            if action == "point_only" and bool(getattr(result.point, "marked", False)):
+                confirmed = messagebox.askyesno(
+                    "Punkt erneut markieren",
+                    f"{result.name} ist bereits markiert.\n\n"
+                    "Beim erneuten Markieren als einzelner Punkt werden vorhandene "
+                    "Kontrollmesswerte gelöscht.\n\nFortfahren?",
+                    parent=dialog,
+                )
+                if not confirmed:
+                    return
+            selected_action["value"] = action
+            dialog.destroy()
+
+        ttk.Button(
+            frame,
+            text="Abbrechen",
+            command=lambda: finish("cancel"),
+        ).grid(row=1, column=0, padx=(0, 6), sticky="ew")
+        ttk.Button(
+            frame,
+            text="Markierung durchführen",
+            command=lambda: finish("planned_marking"),
+        ).grid(row=1, column=1, padx=6, sticky="ew")
+        ttk.Button(
+            frame,
+            text="Nur Punkt markieren",
+            command=lambda: finish("point_only"),
+        ).grid(row=1, column=2, padx=(6, 0), sticky="ew")
+
+        dialog.protocol("WM_DELETE_WINDOW", lambda: finish("cancel"))
+        dialog.bind("<Escape>", lambda _event: finish("cancel"))
+        dialog.update_idletasks()
+        x = self.window.winfo_rootx() + max(
+            (self.window.winfo_width() - dialog.winfo_width()) // 2,
+            0,
+        )
+        y = self.window.winfo_rooty() + max(
+            (self.window.winfo_height() - dialog.winfo_height()) // 2,
+            0,
+        )
+        dialog.geometry(f"+{x}+{y}")
+        self.window.wait_window(dialog)
+        return str(selected_action["value"])
 
     def refresh_after_point_change(self) -> None:
         all_results = evaluate_points_reachability(

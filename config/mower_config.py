@@ -30,6 +30,7 @@ class XYZConfig:
 
     default_feedrate: float = 1500.0
     fast_feedrate: float = 6000.0
+    feedrate_z: float = 900.0
 
     tolerance_mm: float = 0.05
 
@@ -376,6 +377,7 @@ def validate_config(config: MowerConfig) -> None:
     positive(config.xyz.baudrate, "xyz.baudrate")
     positive(config.xyz.default_feedrate, "xyz.default_feedrate")
     positive(config.xyz.fast_feedrate, "xyz.fast_feedrate")
+    positive(config.xyz.feedrate_z, "xyz.feedrate_z")
     positive(config.xyz.tolerance_mm, "xyz.tolerance_mm")
 
     axis_limits: dict[str, tuple[float | None, float | None]] = {}
