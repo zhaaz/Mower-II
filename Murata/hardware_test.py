@@ -2,11 +2,11 @@
 
 Aus dem Projektstamm starten:
 
-    python -m Murata.test_murata_hardware --port COM3
+    python -m Murata.hardware_test --port COM3
 
 Mit zusaetzlicher Driftmessung (Sensor dabei ruhig stehen lassen):
 
-    python -m Murata.test_murata_hardware --port COM3 --drift-seconds 10
+    python -m Murata.hardware_test --port COM3 --drift-seconds 10
 
 Dieser Test wird bewusst nicht automatisch durch unittest ausgefuehrt.
 """

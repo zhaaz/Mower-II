@@ -1,10 +1,22 @@
-Mower II Python Project. 
+# Mower II
 
-- Mobiler Absteckwagen, mit dem Punkte auf dem Boden markiert werden. 
-- Markierung über Edding Stifte (nicht mehr Laser wie in Mower 1)
+Steuerungssoftware für den mobilen Absteckwagen Mower II. Die Anwendung
+verarbeitet Absteckpunkte, erfasst die Wagenlage mit Lasertracker und Murata,
+richtet den Reflektor über den GYEMS-Motor aus und steuert den XYZ-Roboter zur
+Bodenmarkierung.
 
-- Komponenten: 
-- UDP Datenstream / Lasertracker (Position)
-- KVH DSP 3100 (Drehrate)
-- GYEMS Motor für Reflektorausrichtung
-- XYZ Roboter als Markiersystem
+Die zentrale und fortlaufend gepflegte Projektdokumentation befindet sich in
+[`docs/PROJEKTBESCHREIBUNG.md`](docs/PROJEKTBESCHREIBUNG.md). Dort stehen auch
+Hinweise zu Architektur, Konfiguration, Tests, Betrieb und EXE-Erstellung.
+
+Start im Entwicklungsbetrieb:
+
+```powershell
+.\.venv\Scripts\python.exe -m App.mower_operator_app
+```
+
+Tests ausführen:
+
+```powershell
+.\.venv\Scripts\python.exe -m unittest discover -v
+```

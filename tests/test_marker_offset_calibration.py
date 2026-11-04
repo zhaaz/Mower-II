@@ -1,6 +1,8 @@
-# Transformation/test_marker_offset_calibration.py
+"""Hardwarefreie Regressionstests für die Marker-Offset-Kalibrierung."""
 
 from __future__ import annotations
+
+import unittest
 
 import numpy as np
 
@@ -276,6 +278,20 @@ def test_wrong_sign() -> None:
         raise AssertionError(
             "Vorzeichen-Test fehlgeschlagen."
         )
+
+
+class MarkerOffsetCalibrationTests(unittest.TestCase):
+    def test_exact_offset_is_reconstructed(self) -> None:
+        test_without_noise()
+
+    def test_noisy_measurements_are_processed(self) -> None:
+        test_with_noise()
+
+    def test_outlier_is_reflected_in_quality_metrics(self) -> None:
+        test_with_outlier()
+
+    def test_reversed_difference_reverses_offset(self) -> None:
+        test_wrong_sign()
 
 
 def main() -> None:

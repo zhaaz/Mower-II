@@ -14,7 +14,7 @@
 # Mower II – Projektdokumentation
 
 **Dokumenttyp:** Technische Projektbeschreibung und Betriebsübersicht  
-**Stand:** 29.10.2026<br>
+**Stand:** 04.11.2026<br>
 **Projektstatus:** Entwicklung und Erprobung  
 **Projektverantwortlich:** Andreas Wehner  
 **Organisation:** Institut für Geodäsie  
@@ -43,8 +43,8 @@ die Komponenten, führt Kalibrierung und Transformation aus, prüft die
 Systemzustände und steuert den Markierablauf.
 
 Der früher verwendete KVH DSP-3100 wurde im aktiven System durch den Murata
-SCH16T-K01 ersetzt. KVH-Programmteile können noch als Referenz oder Altbestand
-im Repository vorhanden sein, gehören aber nicht mehr zum regulären Ablauf.
+SCH16T-K01 ersetzt. Der nicht mehr verwendete KVH-Altbestand wurde aus dem
+Repository entfernt.
 
 ## 2. Projektziele
 
@@ -178,8 +178,8 @@ Zustände kontrolliert zwischen Hardware- und GUI-Ebene.
 | `Transformation/` | Helmert-Transformation, Geometrie, Koordinatenabbildung und Transformationsworkflow |
 | `config/` | Python-Konfigurationsmodell, Standardwerte, Laden, Migration und Validierung |
 | `data/` | Veränderliche Nutzdaten außerhalb des Programmcodes |
-| `docs/` | Projekt- und Builddokumentation |
-| `KVH_DSP/` | Nicht mehr aktive Altimplementierung des früheren Kreisels |
+| `tests/` | Automatisierte, hardwarefreie Softwaretests |
+| `docs/` | Zentrale Projektdokumentation |
 
 ### 5.3 Hauptanwendung
 
@@ -767,24 +767,26 @@ Diagnosemöglichkeiten im Programm:
 
 ## 13. Tests
 
-### 13.1 Murata-Softwaretests
+### 13.1 Automatisierte Softwaretests
 
 ```powershell
-python -m unittest Murata.test_murata -v
+.\.venv\Scripts\python.exe -m unittest discover -v
 ```
 
-Diese Tests prüfen Softwarelogik ohne angeschlossene Hardware.
+Die Tests unter `tests/` prüfen ohne angeschlossene Hardware unter anderem
+Murata-Logik, Konfigurations-Reload, Sitzungs-Autosave, freien Punktimport und
+die Marker-Offset-Kalibrierung.
 
 ### 13.2 Murata-Hardwaretest
 
 ```powershell
-python -m Murata.test_murata_hardware --port COM9
+.\.venv\Scripts\python.exe -m Murata.hardware_test --port COM9
 ```
 
 Optional mit Driftmessung:
 
 ```powershell
-python -m Murata.test_murata_hardware --port COM9 --drift-seconds 10
+.\.venv\Scripts\python.exe -m Murata.hardware_test --port COM9 --drift-seconds 10
 ```
 
 Der Test kontrolliert Verbindung, gültige Datensätze, Datenrate, numerische
@@ -792,26 +794,6 @@ Werte und Software-Nullpunkt. Der verwendete COM-Port ist an den Rechner
 anzupassen.
 
 ### 13.3 Empfohlene Systemtests
-
-Der softwareseitige Config-Reload kann zusätzlich automatisiert geprüft
-werden:
-
-```powershell
-python -m unittest tests.test_config_reload -v
-```
-
-Der Sitzungs-Autosave kann separat geprüft werden:
-
-```powershell
-python -m unittest tests.test_session_autosave -v
-```
-
-Der freie Punktimport einschließlich automatischer IDs, frei zugeordneter
-Spalten, Dezimalkomma, CP1252-Dateien und Validierung wird geprüft mit:
-
-```powershell
-python -m unittest tests.test_flexible_point_import -v
-```
 
 - Start mit vollständiger und mit fehlerhafter Config.
 - Config-Reload mit gültiger und ungültiger JSON-Datei sowie anschließender
@@ -918,9 +900,6 @@ Nicht ins Repository gehören insbesondere:
 
 ## 16. Bekannte Einschränkungen und offene Punkte
 
-- **Legacy-Code:** KVH-Dateien sind teilweise noch vorhanden und sollten nach
-  einer abschließenden Archivierungsentscheidung entfernt oder klar als
-  Legacy gekennzeichnet werden.
 - **Hardwareabhängigkeit:** COM-Ports können sich zwischen Rechnern ändern.
 - **Arduino DFU auf Laptops:** Die USB-Erkennung des Nano ESP32 war auf einzelnen
   Laptops auffällig. Stromversorgung, USB-Energiesparen, Treiber, Portmodus und
@@ -967,5 +946,6 @@ wichtig:
 | 28.10.2026 | 0.6 | Config-Reload, Transformationshinweis und bereinigte Gerätebedienung dokumentiert | Andreas Wehner |
 | 28.10.2026 | 0.7 | Absturzsicheren Sitzungs-Autosave und Wiederherstellungsablauf dokumentiert | Andreas Wehner |
 | 29.10.2026 | 0.8 | Freien Punktimport, Vorschauen, automatische IDs sowie Markierungs- und Kommentarzuordnung dokumentiert | Andreas Wehner |
+| 04.11.2026 | 0.9 | Projektstruktur bereinigt, KVH-Altbestand und Experimente entfernt sowie Dokumentation und Tests konsolidiert | Andreas Wehner |
 
 
