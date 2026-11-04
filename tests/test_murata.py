@@ -93,41 +93,25 @@ class SCH16TTests(unittest.TestCase):
         self.sensor._count_invalid_line()
         self.assertEqual(self.sensor.snapshot().invalid_lines, 2)
 
-    def test_connect_disables_control_lines_before_opening_port(self) -> None:
-        events: list[str] = []
-
-        class FakeConnection:
-            is_open = False
-
-            def __setattr__(self, name, value):
-                if name in {"dtr", "rts"}:
-                    events.append(f"{name}={value}")
-                object.__setattr__(self, name, value)
-
-            def open(self) -> None:
-                events.append("open")
-                self.is_open = True
-
-            @staticmethod
-            def reset_input_buffer() -> None:
-                events.append("reset_input_buffer")
-
-        connection = FakeConnection()
+    def test_connect_uses_verified_serial_settings(self) -> None:
+        connection = Mock()
+        connection.is_open = True
         thread = Mock()
 
+        serial_factory = Mock(return_value=connection)
+
         with (
-            patch("Murata.sch16t.serial.Serial", return_value=connection),
+            patch("Murata.sch16t.serial.Serial", serial_factory),
             patch("Murata.sch16t.threading.Thread", return_value=thread),
         ):
             self.sensor.connect("COM9", 115200)
 
-        self.assertEqual(
-            events,
-            ["dtr=False", "rts=False", "open", "reset_input_buffer"],
+        serial_factory.assert_called_once_with(
+            "COM9",
+            115200,
+            timeout=0.25,
         )
-        self.assertEqual(connection.port, "COM9")
-        self.assertEqual(connection.baudrate, 115200)
-        self.assertEqual(connection.timeout, 0.25)
+        connection.reset_input_buffer.assert_called_once_with()
         thread.start.assert_called_once_with()
 
 

@@ -296,6 +296,10 @@ Optional kann nach einer Markierung erneut der Reflektor gemessen werden. Die
 Projektdatei kann dazu Messposition, Abweichungen, Gültigkeit, Warnungen und die
 Anzahl der Messversuche speichern.
 
+Bereits markierte Punkte können im Absteckdialog jederzeit erneut ausgewählt
+werden. Vor dem erneuten Markieren muss bestätigt werden, dass vorhandene
+automatische Kontrollmesswerte des Punkts ersetzt werden.
+
 Die zuletzt im Absteckdialog gewählte Beschriftungsart (`Keine`,
 `Punktnummer` oder `Bemerkung`) wird in der Config gespeichert und beim
 nächsten Öffnen des Dialogs wiederhergestellt.
@@ -348,7 +352,7 @@ Deaktivieren wird ein Geschwindigkeitskommando von 0 gesendet.
 
 Über **XYZ → Manuelle Steuerung** können relative X-, Y- und Z-Bewegungen
 sowie absolute Zielpositionen angefahren werden. Das Richtungskreuz entspricht
-der Bedienansicht: X+ liegt oben, X− unten, Y− links und Y+ rechts. Die aktuelle
+der Bedienansicht: X+ liegt oben, X− unten, Y+ links und Y− rechts. Die aktuelle
 Position wird innerhalb des Dialogs angezeigt und kann dort aktualisiert
 werden; ein separater Menüpunkt zum Positionslesen ist nicht vorgesehen.
 
@@ -593,6 +597,12 @@ Im Python-/PyCharm-Betrieb wird folgende Datei verwendet:
 data/config/mower_config.json
 ```
 
+Dies ist die einzige vom laufenden Programm gelesene und geschriebene
+Konfigurationsdatei. `config/mower_config.example.json` ist ausschließlich
+eine versionierte Vorlage für den ersten Start, wenn noch keine Laufzeit-Config
+existiert. Änderungen an der Vorlage beeinflussen eine bestehende
+Laufzeit-Config nicht.
+
 In einer gebauten Anwendung liegt die aktive Datei neben der EXE:
 
 ```text
@@ -600,7 +610,8 @@ MowerOperator/data/config/mower_config.json
 ```
 
 `config/mower_config.py` definiert Datenmodell, Standardwerte, Migration und
-Validierung. Für den normalen Betrieb wird nur die JSON-Datei bearbeitet.
+Validierung. Für den normalen Betrieb wird ausschließlich die aktive Datei
+unter `data/config/` bearbeitet.
 Relative Pfade werden gegen den Projekt- bzw. EXE-Ordner aufgelöst.
 
 Über **System → Config neu laden** kann die JSON-Datei während des Betriebs neu

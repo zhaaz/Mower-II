@@ -76,12 +76,11 @@ class MarkerHeightCalibrationDialog:
         self.current_z_mark = float(getattr(config.marker, "z_mark_mm", 166.0))
         self.current_z_clear = float(getattr(config.marker, "z_clear_mm", self.current_z_mark + 5.0))
         self.current_z_travel = float(getattr(config.marker, "z_travel_mm", self.current_z_mark + 10.0))
-        self.proposed_z_mark: float | None = None
+        self.proposed_z_mark: float | None = self.current_z_mark
 
-        # Feste sichere Höhe für Verlassen des Kalibrierdialogs.
-        # Diese Höhe betrifft nur die Stift-/Z-Mechanik und ist bewusst
-        # unabhängig vom Reflektor-Offset.
-        self.safe_z_mm = 180.0
+        # Beim Abbrechen wird auf die bisher konfigurierte Fahrhoehe gefahren;
+        # nach dem Speichern auf den neuen Z_TRAVEL-Wert.
+        self.safe_z_mm = self.current_z_travel
 
         self.window = tk.Toplevel(parent)
         self.window.title("Markerhöhe kalibrieren")
@@ -89,7 +88,7 @@ class MarkerHeightCalibrationDialog:
         self.window.transient(parent)
         self.window.grab_set()
 
-        _center_window(parent, self.window, 700, 640)
+        _center_window(parent, self.window, 700, 520)
 
         self._configure_styles()
         self._build_ui()
@@ -119,88 +118,60 @@ class MarkerHeightCalibrationDialog:
         root.grid(row=0, column=0, sticky="nsew")
         root.grid_columnconfigure(0, weight=1)
 
-        status_frame = ttk.LabelFrame(root, text="Status", padding=10, style="MarkerHeight.TLabelframe")
-        status_frame.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        status_frame.grid_columnconfigure(1, weight=1)
-
-        ttk.Label(status_frame, text="Aktuelle XYZ-Position:", style="MarkerHeight.TLabel").grid(
-            row=0, column=0, padx=(0, 8), pady=3, sticky="w"
-        )
-        self.pos_var = tk.StringVar(value="X=---.---   Y=---.---   Z=---.---")
-        ttk.Label(status_frame, textvariable=self.pos_var, font=FONT_MONO).grid(
-            row=0, column=1, pady=3, sticky="ew"
-        )
-
-        ttk.Button(
-            status_frame,
-            text="Position lesen",
-            command=self.refresh_position,
-            style="MarkerHeight.TButton",
-        ).grid(row=0, column=2, padx=(8, 0), pady=3, sticky="ew")
-
-        ttk.Label(status_frame, text="Z-Arbeitsbereich:", style="MarkerHeight.TLabel").grid(
-            row=1, column=0, padx=(0, 8), pady=3, sticky="w"
-        )
-        self.workspace_var = tk.StringVar(value=self._workspace_text())
-        ttk.Label(status_frame, textvariable=self.workspace_var, font=FONT_MONO).grid(
-            row=1, column=1, columnspan=2, pady=3, sticky="ew"
-        )
-
-        ttk.Label(status_frame, text="Sichere Höhe beim Schließen:", style="MarkerHeight.TLabel").grid(
-            row=2, column=0, padx=(0, 8), pady=3, sticky="w"
-        )
-        self.safe_height_var = tk.StringVar(value=f"Z={self.safe_z_mm:.3f} mm")
-        ttk.Label(status_frame, textvariable=self.safe_height_var, font=FONT_MONO).grid(
-            row=2, column=1, columnspan=2, pady=3, sticky="ew"
-        )
-
         value_frame = ttk.LabelFrame(root, text="Markerhöhen", padding=10, style="MarkerHeight.TLabelframe")
-        value_frame.grid(row=1, column=0, sticky="ew", pady=(0, 10))
-        value_frame.grid_columnconfigure(1, weight=1)
+        value_frame.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        value_frame.grid_columnconfigure(0, weight=1)
+        for column in (1, 2, 3):
+            value_frame.grid_columnconfigure(column, weight=0, minsize=135)
 
-        self.current_mark_var = tk.StringVar()
-        self.proposed_mark_var = tk.StringVar()
+        self.mark_var = tk.StringVar(value=f"{self.current_z_mark:.3f}")
         self.clear_var = tk.StringVar(value=f"{self.current_z_clear:.3f}")
         self.travel_var = tk.StringVar(value=f"{self.current_z_travel:.3f}")
+        self.mark_diff_var = tk.StringVar()
+        self.clear_diff_var = tk.StringVar()
+        self.travel_diff_var = tk.StringVar()
 
-        ttk.Label(value_frame, text="Aktuell gespeichertes Z_MARK:", style="MarkerHeight.TLabel").grid(row=0, column=0, padx=(0, 8), pady=3, sticky="w")
-        ttk.Label(value_frame, textvariable=self.current_mark_var, style="MarkerHeight.TLabel").grid(row=0, column=1, pady=3, sticky="ew")
+        for column, text in enumerate(("Wert", "Aktuell [mm]", "Neu [mm]", "Differenz [mm]")):
+            ttk.Label(value_frame, text=text, style="MarkerHeightBold.TLabel").grid(
+                row=0, column=column, padx=6, pady=(0, 7), sticky="w"
+            )
 
-        ttk.Label(value_frame, text="Neues Z_MARK:", style="MarkerHeight.TLabel").grid(row=1, column=0, padx=(0, 8), pady=3, sticky="w")
-        ttk.Label(value_frame, textvariable=self.proposed_mark_var, style="MarkerHeightBold.TLabel").grid(row=1, column=1, pady=3, sticky="ew")
-
-        ttk.Label(value_frame, text="Z_CLEAR:", style="MarkerHeight.TLabel").grid(row=2, column=0, padx=(0, 8), pady=3, sticky="w")
-        ttk.Entry(value_frame, textvariable=self.clear_var, width=14).grid(row=2, column=1, pady=3, sticky="w")
-
-        ttk.Label(value_frame, text="Z_TRAVEL:", style="MarkerHeight.TLabel").grid(row=3, column=0, padx=(0, 8), pady=3, sticky="w")
-        ttk.Entry(value_frame, textvariable=self.travel_var, width=14).grid(row=3, column=1, pady=3, sticky="w")
+        rows = (
+            ("Z_MARK", self.current_z_mark, self.mark_var, self.mark_diff_var),
+            ("Z_CLEAR", self.current_z_clear, self.clear_var, self.clear_diff_var),
+            ("Z_TRAVEL", self.current_z_travel, self.travel_var, self.travel_diff_var),
+        )
+        for row, (name, current, new_var, diff_var) in enumerate(rows, start=1):
+            ttk.Label(value_frame, text=name, style="MarkerHeight.TLabel").grid(row=row, column=0, padx=6, pady=4, sticky="w")
+            ttk.Label(value_frame, text=f"{current:.3f}", font=FONT_MONO).grid(row=row, column=1, padx=6, pady=4, sticky="w")
+            ttk.Entry(value_frame, textvariable=new_var, width=14, font=FONT_MONO).grid(row=row, column=2, padx=6, pady=4, sticky="w")
+            ttk.Label(value_frame, textvariable=diff_var, font=FONT_MONO).grid(row=row, column=3, padx=6, pady=4, sticky="w")
+            new_var.trace_add("write", lambda *_args: self.update_differences())
 
         control_frame = ttk.LabelFrame(root, text="Z-Achse verfahren", padding=10, style="MarkerHeight.TLabelframe")
-        control_frame.grid(row=2, column=0, sticky="ew", pady=(0, 10))
-        for col in range(4):
+        control_frame.grid(row=1, column=0, sticky="ew", pady=(0, 10))
+        for col in range(3):
             control_frame.grid_columnconfigure(col, weight=1)
 
         self.step_z_var = tk.StringVar(value="0.1")
-        self.feed_z_var = tk.StringVar(value=f"{float(getattr(CONFIG.xyz, 'default_feedrate', 900.0)):.0f}")
+        self.pos_var = tk.StringVar(value="Aktuelle Z: ---.--- mm")
 
         ttk.Label(control_frame, text="Schritt Z [mm]:", style="MarkerHeight.TLabel").grid(row=0, column=0, padx=(0, 8), pady=3, sticky="w")
-        ttk.Entry(control_frame, textvariable=self.step_z_var, width=12).grid(row=0, column=1, padx=(0, 16), pady=3, sticky="ew")
-        ttk.Label(control_frame, text="Feedrate [mm/min]:", style="MarkerHeight.TLabel").grid(row=0, column=2, padx=(0, 8), pady=3, sticky="w")
-        ttk.Entry(control_frame, textvariable=self.feed_z_var, width=12).grid(row=0, column=3, pady=3, sticky="ew")
+        ttk.Entry(control_frame, textvariable=self.step_z_var, width=12).grid(row=0, column=1, padx=(0, 16), pady=3, sticky="w")
+        ttk.Label(control_frame, textvariable=self.pos_var, font=FONT_MONO).grid(row=0, column=2, pady=3, sticky="e")
 
         ttk.Button(control_frame, text="Z+", command=lambda: self.jog_z(1.0), style="MarkerHeight.TButton").grid(row=1, column=0, padx=(0, 6), pady=(8, 0), sticky="ew")
         ttk.Button(control_frame, text="Z-", command=lambda: self.jog_z(-1.0), style="MarkerHeight.TButton").grid(row=1, column=1, padx=6, pady=(8, 0), sticky="ew")
-        ttk.Button(control_frame, text="Aktuelle Z als Z_MARK", command=self.take_current_z_as_mark, style="MarkerHeight.TButton").grid(row=1, column=2, columnspan=2, padx=(6, 0), pady=(8, 0), sticky="ew")
+        ttk.Button(control_frame, text="Aktuelle Z als Z_MARK", command=self.take_current_z_as_mark, style="MarkerHeight.TButton").grid(row=1, column=2, padx=(6, 0), pady=(8, 0), sticky="ew")
 
         info_frame = ttk.LabelFrame(root, text="Hinweis", padding=10, style="MarkerHeight.TLabelframe")
-        info_frame.grid(row=3, column=0, sticky="ew", pady=(0, 10))
+        info_frame.grid(row=2, column=0, sticky="ew", pady=(0, 10))
         ttk.Label(
             info_frame,
             text=(
-                "Fahre die Z-Achse vorsichtig auf die gewünschte Markierhöhe. "
-                "Mit 'Aktuelle Z als Z_MARK' wird die aktuelle Z-Position als neue Markierhöhe vorgemerkt. "
-                "Z_CLEAR und Z_TRAVEL werden als eigene Config-Werte gespeichert und können hier angepasst werden. "
-                "Beim Speichern, Abbrechen oder Schließen wird die Z-Achse auf die sichere Höhe Z=180.000 mm gefahren."
+                "Die neuen Markerhöhen können direkt eingegeben werden. Für Z_MARK kann die Z-Achse "
+                "vorsichtig verfahren und die aktuelle Position übernommen werden; anschließend fährt der "
+                "Stift automatisch auf den neuen Z_TRAVEL-Wert. Es muss Z_MARK ≤ Z_CLEAR ≤ Z_TRAVEL gelten."
             ),
             wraplength=620,
             justify="left",
@@ -208,13 +179,14 @@ class MarkerHeightCalibrationDialog:
         ).grid(row=0, column=0, sticky="ew")
 
         button_frame = ttk.Frame(root)
-        button_frame.grid(row=4, column=0, sticky="ew")
-        for col in range(3):
+        button_frame.grid(row=3, column=0, sticky="ew")
+        for col in range(2):
             button_frame.grid_columnconfigure(col, weight=1)
 
         ttk.Button(button_frame, text="Abbrechen", command=self.close, style="MarkerHeight.TButton").grid(row=0, column=0, padx=(0, 6), sticky="ew")
-        ttk.Button(button_frame, text="Markerhöhen speichern", command=self.save_z_mark, style="MarkerHeight.TButton").grid(row=0, column=1, padx=6, sticky="ew")
-        ttk.Button(button_frame, text="Schließen", command=self.close, style="MarkerHeight.TButton").grid(row=0, column=2, padx=(6, 0), sticky="ew")
+        ttk.Button(button_frame, text="Neue Werte speichern", command=self.save_z_mark, style="MarkerHeight.TButton").grid(row=0, column=1, padx=(6, 0), sticky="ew")
+
+        self.update_differences()
 
     # --------------------------------------------------
     # Actions
@@ -236,10 +208,10 @@ class MarkerHeightCalibrationDialog:
 
     def jog_z(self, sign: float) -> None:
         step = self._parse_float(self.step_z_var.get(), "Schritt Z")
-        feed = self._parse_float(self.feed_z_var.get(), "Feedrate")
-        if step is None or feed is None:
+        if step is None:
             return
 
+        feed = float(getattr(CONFIG.xyz, "default_feedrate", 900.0))
         dz = sign * step
         self.log(f"Markerhöhe: Jog Z dZ={dz:.3f} mm, Feedrate={feed:.0f}")
         if self.set_current_action:
@@ -253,10 +225,7 @@ class MarkerHeightCalibrationDialog:
             return
 
         self.proposed_z_mark = float(z)
-        # Vorschlagswerte bleiben editierbar. Beim Übernehmen einer neuen
-        # Markierhöhe werden Z_CLEAR/Z_TRAVEL zunächst plausibel mitgeführt.
-        self.clear_var.set(f"{self.proposed_z_mark + 5.0:.3f}")
-        self.travel_var.set(f"{self.proposed_z_mark + 10.0:.3f}")
+        self.mark_var.set(f"{self.proposed_z_mark:.3f}")
         self.log(f"Neues Z_MARK vorgemerkt: {self.proposed_z_mark:.3f} mm")
         self.update_display()
 
@@ -293,17 +262,10 @@ class MarkerHeightCalibrationDialog:
         )
 
     def save_z_mark(self) -> None:
-        if self.proposed_z_mark is None:
-            z = self._current_z()
-            if z is None:
-                messagebox.showwarning("Markerhöhe", "Keine neue Markierhöhe vorgemerkt.", parent=self.window)
-                return
-            self.proposed_z_mark = float(z)
-
-        z_mark = float(self.proposed_z_mark)
+        z_mark = self._parse_float(self.mark_var.get(), "Z_MARK")
         z_clear = self._parse_float(self.clear_var.get(), "Z_CLEAR")
         z_travel = self._parse_float(self.travel_var.get(), "Z_TRAVEL")
-        if z_clear is None or z_travel is None:
+        if z_mark is None or z_clear is None or z_travel is None:
             return
 
         if not self._validate_heights_in_workspace(
@@ -328,7 +290,7 @@ class MarkerHeightCalibrationDialog:
             f"Z_MARK   = {z_mark:.3f} mm\n"
             f"Z_CLEAR  = {z_clear:.3f} mm\n"
             f"Z_TRAVEL = {z_travel:.3f} mm\n\n"
-            f"Anschließend wird auf die sichere Höhe Z={self.safe_z_mm:.3f} mm gefahren.\n\n"
+            f"Anschließend wird auf Z_TRAVEL={z_travel:.3f} mm gefahren und das Fenster geschlossen.\n\n"
             "Fortfahren?",
             parent=self.window,
         )
@@ -353,6 +315,7 @@ class MarkerHeightCalibrationDialog:
         self.current_z_mark = z_mark
         self.current_z_clear = z_clear
         self.current_z_travel = z_travel
+        self.safe_z_mm = z_travel
         self.saved = True
         self.log(
             f"Markerhöhen gespeichert: Z_MARK={z_mark:.3f} mm | "
@@ -363,9 +326,12 @@ class MarkerHeightCalibrationDialog:
             self.set_current_action("Markerhöhen gespeichert. Fahre auf sichere Höhe.")
         if self.on_finished:
             self.on_finished()
-        self.update_display()
         self._move_to_safe_height(reason="nach dem Speichern")
-        messagebox.showinfo("Markerhöhe", "Markerhöhen wurden gespeichert.", parent=self.window)
+        try:
+            self.window.grab_release()
+        except Exception:
+            pass
+        self.window.destroy()
 
     def close(self) -> None:
         self._move_to_safe_height(reason="beim Schließen")
@@ -479,22 +445,25 @@ class MarkerHeightCalibrationDialog:
             return False
 
     def update_display(self) -> None:
-        x, y, z = self._current_xyz()
-        if x is None or y is None or z is None:
-            self.pos_var.set("X=---.---   Y=---.---   Z=---.---")
+        _, _, z = self._current_xyz()
+        if z is None:
+            self.pos_var.set("Aktuelle Z: ---.--- mm")
         else:
-            self.pos_var.set(f"X={x:8.3f} mm   Y={y:8.3f} mm   Z={z:8.3f} mm")
+            self.pos_var.set(f"Aktuelle Z: {float(z):.3f} mm")
 
-        if hasattr(self, "workspace_var"):
-            self.workspace_var.set(self._workspace_text())
-        if hasattr(self, "safe_height_var"):
-            self.safe_height_var.set(f"Z={self.safe_z_mm:.3f} mm")
-
-        z_mark = self.proposed_z_mark if self.proposed_z_mark is not None else self.current_z_mark
-        self.current_mark_var.set(f"{self.current_z_mark:.3f} mm")
-        self.proposed_mark_var.set(f"{z_mark:.3f} mm")
-        # Z_CLEAR und Z_TRAVEL sind editierbare Config-Werte und werden
-        # hier nicht automatisch aus Z_MARK abgeleitet.
+    def update_differences(self) -> None:
+        values = (
+            (self.mark_var, self.mark_diff_var, self.current_z_mark),
+            (self.clear_var, self.clear_diff_var, self.current_z_clear),
+            (self.travel_var, self.travel_diff_var, self.current_z_travel),
+        )
+        for value_var, difference_var, current in values:
+            try:
+                new_value = float(value_var.get().replace(",", "."))
+            except ValueError:
+                difference_var.set("–")
+                continue
+            difference_var.set(f"{new_value - current:+.3f}")
 
     def _current_xyz(self) -> tuple[float | None, float | None, float | None]:
         state = self.xyz_state_getter()

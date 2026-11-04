@@ -224,7 +224,7 @@ def get_application_root() -> Path:
 APPLICATION_ROOT = get_application_root()
 DATA_DIR = APPLICATION_ROOT / "data"
 CONFIG_PATH = DATA_DIR / "config" / "mower_config.json"
-LEGACY_CONFIG_PATH = Path(__file__).with_name("mower_config.json")
+CONFIG_TEMPLATE_PATH = Path(__file__).with_name("mower_config.example.json")
 
 
 def resolve_runtime_path(value: str | Path) -> Path:
@@ -496,8 +496,8 @@ def _prepare_external_config() -> None:
     if CONFIG_PATH.exists():
         return
 
-    if LEGACY_CONFIG_PATH.exists() and LEGACY_CONFIG_PATH != CONFIG_PATH:
-        shutil.copy2(LEGACY_CONFIG_PATH, CONFIG_PATH)
+    if CONFIG_TEMPLATE_PATH.exists():
+        shutil.copy2(CONFIG_TEMPLATE_PATH, CONFIG_PATH)
         return
 
     CONFIG_PATH.write_text(

@@ -142,11 +142,10 @@ class PointMarkingDialog:
         self.measure_after_marking_var = tk.BooleanVar(
             value=bool(getattr(CONFIG.marker, "measure_after_marking", False))
         )
-        self.allow_remark_marked_var = tk.BooleanVar(value=False)
 
         self.window = tk.Toplevel(parent)
         self.window.title("Punkte markieren")
-        self.window.minsize(720, 540)
+        self.window.minsize(720, 580)
         self.window.transient(parent)
         self.window.grab_set()
 
@@ -181,7 +180,7 @@ class PointMarkingDialog:
         self.window.grid_rowconfigure(0, weight=1)
         self.window.grid_columnconfigure(0, weight=1)
         root.grid_columnconfigure(0, weight=1)
-        root.grid_rowconfigure(2, weight=1)
+        root.grid_rowconfigure(2, weight=1, minsize=120)
 
         summary_frame = ttk.LabelFrame(root, text="Zusammenfassung", padding=10, style="PointMarking.TLabelframe")
         summary_frame.grid(row=0, column=0, sticky="ew", pady=(0, 10))
@@ -245,14 +244,6 @@ class PointMarkingDialog:
         )
         self.measure_after_marking_check.grid(row=3, column=0, columnspan=2, pady=(4, 0), sticky="w")
 
-        self.allow_remark_marked_check = ttk.Checkbutton(
-            label_frame,
-            text="Bereits markierte Punkte erneut markieren",
-            variable=self.allow_remark_marked_var,
-            command=self.on_allow_remark_marked_changed,
-        )
-        self.allow_remark_marked_check.grid(row=4, column=0, columnspan=2, pady=(4, 0), sticky="w")
-
         table_frame = ttk.LabelFrame(root, text="Markierbare Punkte", padding=8, style="PointMarking.TLabelframe")
         table_frame.grid(row=2, column=0, sticky="nsew", pady=(0, 10))
         table_frame.grid_rowconfigure(0, weight=1)
@@ -264,6 +255,7 @@ class PointMarkingDialog:
             columns=columns,
             show="headings",
             selectmode="browse",
+            height=4,
             style="PointMarking.Treeview",
         )
         self.tree.heading("selected", text="Auswahl")
@@ -337,7 +329,9 @@ class PointMarkingDialog:
 
         for index, result in enumerate(self.reachable_results):
             iid = str(index)
-            is_selected = self._result_can_be_marked(result)
+            # Neue Punkte werden vorausgewählt. Bereits markierte Punkte sind
+            # jederzeit erneut auswählbar, aber nicht unbeabsichtigt aktiv.
+            is_selected = not bool(getattr(result, "marked", False))
             self.result_by_iid[iid] = result
 
             if is_selected:
@@ -377,22 +371,11 @@ class PointMarkingDialog:
         try:
             self.label_mode_combo.configure(state="disabled" if self.workflow_running else "readonly")
             self.measure_after_marking_check.configure(state="disabled" if self.workflow_running else "normal")
-            self.allow_remark_marked_check.configure(state="disabled" if self.workflow_running else "normal")
         except Exception:
             pass
 
     def _result_can_be_marked(self, result: PointReachability) -> bool:
-        if not bool(getattr(result, "marked", False)):
-            return True
-        return bool(self.allow_remark_marked_var.get())
-
-    def on_allow_remark_marked_changed(self) -> None:
-        enabled = bool(self.allow_remark_marked_var.get())
-        self.log(
-            "Erneutes Markieren bereits markierter Punkte: "
-            + ("aktiv" if enabled else "inaktiv")
-        )
-        self.refresh_after_point_change()
+        return True
 
     def on_table_click(self, event: tk.Event) -> None:
         if self.workflow_running:

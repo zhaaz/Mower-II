@@ -71,14 +71,14 @@ try {
         }
 
         $externalConfig = Join-Path $projectRoot "data\config\mower_config.json"
-        $legacyConfig = Join-Path $projectRoot "config\mower_config.json"
+        $configTemplate = Join-Path $projectRoot "config\mower_config.example.json"
         $targetConfig = Join-Path $runtimeData "config\mower_config.json"
 
         if (Test-Path -LiteralPath $externalConfig) {
             Copy-Item -LiteralPath $externalConfig -Destination $targetConfig -Force
         }
-        elseif (Test-Path -LiteralPath $legacyConfig) {
-            Copy-Item -LiteralPath $legacyConfig -Destination $targetConfig -Force
+        elseif (Test-Path -LiteralPath $configTemplate) {
+            Copy-Item -LiteralPath $configTemplate -Destination $targetConfig -Force
         }
         else {
             Write-Warning "Keine mower_config.json gefunden. Beim ersten Start wird eine Standarddatei erzeugt."

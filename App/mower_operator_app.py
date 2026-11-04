@@ -3016,17 +3016,6 @@ class MowerOperatorApp(ctk.CTk):
 
     def show_murata_test(self) -> None:
         """Öffnet das eigenständige SCH16T-Testfenster exklusiv am COM-Port."""
-        state = self.gyro_state
-        if state is not None and bool(getattr(state, "connected", False)):
-            messagebox.showwarning(
-                "Murata-Test",
-                "Der Murata-Sensor ist bereits mit dem Hauptprogramm verbunden.\n\n"
-                "Bitte zuerst unter Murata -> Trennen die Hauptverbindung trennen. "
-                "Danach kann das Testfenster den COM-Port exklusiv verwenden.",
-                parent=self,
-            )
-            return
-
         if CONFIG is None:
             messagebox.showerror("Murata-Test", "CONFIG ist nicht geladen.", parent=self)
             return
@@ -3046,6 +3035,12 @@ class MowerOperatorApp(ctk.CTk):
                 self,
                 default_port=CONFIG.murata.port,
                 baudrate=CONFIG.murata.baudrate,
+                state_getter=lambda: self.gyro_state,
+                send_command=(
+                    self.gyro_worker.send_command
+                    if self.gyro_worker is not None
+                    else None
+                ),
             )
         except Exception as exc:
             self.log(f"Murata-Testfenster konnte nicht gestartet werden: {exc}")

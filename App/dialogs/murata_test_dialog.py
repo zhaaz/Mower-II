@@ -5,28 +5,16 @@ from __future__ import annotations
 import math
 import queue
 import threading
-from dataclasses import dataclass
 from datetime import datetime
-from pathlib import Path
 import tkinter as tk
-from tkinter import filedialog, messagebox, ttk
+from tkinter import messagebox, ttk
+from typing import Any, Callable
 
 import serial
 from serial.tools import list_ports
 
 
 MICROS_WRAP = 2**32
-
-
-@dataclass(frozen=True)
-class Measurement:
-    pc_time: datetime
-    sensor_time_s: float
-    gyro_z_dps: float
-    yaw_raw_deg: float
-    yaw_relative_deg: float
-    drift_deg: float
-    yaw_corrected_deg: float
 
 
 class _SerialReader(threading.Thread):
@@ -61,15 +49,13 @@ class _SerialReader(threading.Thread):
 
     def run(self) -> None:
         try:
-            # DTR/RTS bereits vor dem Öffnen deaktivieren. Dadurch loest das
-            # Diagnosefenster beim Nano ESP32 keinen unnoetigen Reset aus.
-            connection = serial.Serial()
-            connection.port = self.port
-            connection.baudrate = self.baudrate
-            connection.timeout = 0.25
-            connection.dtr = False
-            connection.rts = False
-            connection.open()
+            # Entspricht dem nachweislich funktionierenden eigenständigen
+            # sch16t_test_gui.py.
+            connection = serial.Serial(
+                self.port,
+                self.baudrate,
+                timeout=0.25,
+            )
             self.connection = connection
             connection.reset_input_buffer()
             self.output_queue.put(("connected", self.port))
@@ -125,9 +111,18 @@ class MurataTestDialog:
         *,
         default_port: str,
         baudrate: int,
+        state_getter: Callable[[], Any] | None = None,
+        send_command: Callable[..., None] | None = None,
     ) -> None:
         self.parent = parent
         self.baudrate = int(baudrate)
+        self.state_getter = state_getter
+        self.send_command = send_command
+        initial_state = state_getter() if state_getter is not None else None
+        self.attached_to_main = bool(
+            initial_state is not None
+            and getattr(initial_state, "connected", False)
+        )
         self.window = tk.Toplevel(parent)
         self.window.title("Murata SCH16T Test")
         self.window.geometry("820x620")
@@ -152,9 +147,6 @@ class MurataTestDialog:
         self.drift_duration_requested_s = 10.0
         self.drift_start_sensor_time_s: float | None = None
         self.drift_points: list[tuple[float, float]] = []
-        self.recording = False
-        self.measurements: list[Measurement] = []
-
         self.port_var = tk.StringVar(value=default_port)
         self.duration_var = tk.StringVar(value="10")
         self.status_var = tk.StringVar(value="Nicht verbunden")
@@ -162,11 +154,14 @@ class MurataTestDialog:
         self.corrected_var = tk.StringVar(value="–")
         self.gyro_var = tk.StringVar(value="–")
         self.drift_var = tk.StringVar(value="Noch nicht gemessen")
-        self.record_var = tk.StringVar(value="0 Datensätze")
         self.packet_var = tk.StringVar(value="Gültig: 0 | Ungültig: 0")
 
         self._build_ui()
         self.refresh_ports()
+        if self.attached_to_main:
+            self.port_box.configure(state="disabled")
+            self.connect_button.configure(state="disabled", text="Hauptverbindung")
+            self.status_var.set(f"Hauptprogramm verbunden: {default_port} @ {self.baudrate} Baud")
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.window.bind("<Escape>", lambda _event: self.close())
         self.window.after(20, self.process_queue)
@@ -216,22 +211,14 @@ class MurataTestDialog:
         ttk.Button(controls, text="Richtung = 0°", command=self.set_zero).grid(
             row=0, column=3, padx=(0, 8)
         )
-        self.record_button = ttk.Button(
-            controls, text="Aufzeichnung starten", command=self.toggle_recording
-        )
-        self.record_button.grid(row=0, column=4, padx=(0, 8))
-        ttk.Button(controls, text="Excel speichern", command=self.save_excel).grid(
-            row=0, column=5
-        )
 
         values = ttk.LabelFrame(main, text="Aktuelle Werte", padding=10)
         values.grid(row=2, column=0, columnspan=2, sticky="ew", pady=(0, 10))
-        for column in range(4):
+        for column in range(3):
             values.columnconfigure(column, weight=1)
         self._value_field(values, 0, "Gyro Z", self.gyro_var)
         self._value_field(values, 1, "Yaw roh", self.raw_var)
         self._value_field(values, 2, "Yaw korrigiert", self.corrected_var)
-        self._value_field(values, 3, "Aufzeichnung", self.record_var)
 
         direction = ttk.LabelFrame(main, text="Richtung (korrigiert)", padding=8)
         direction.grid(row=3, column=0, sticky="nsew", padx=(0, 5))
@@ -282,6 +269,8 @@ class MurataTestDialog:
             self.port_var.set(ports[0])
 
     def toggle_connection(self) -> None:
+        if self.attached_to_main:
+            return
         if self.reader is not None and self.reader.is_alive():
             self.reader.stop()
             self.status_var.set("Verbindung wird getrennt ...")
@@ -309,8 +298,6 @@ class MurataTestDialog:
                     self.status_var.set("Nicht verbunden")
                     self.connect_button.configure(text="Verbinden")
                     self.port_box.configure(state="readonly")
-                    self.recording = False
-                    self.record_button.configure(text="Aufzeichnung starten")
                 elif kind == "error":
                     messagebox.showerror("Serieller Fehler", message[1], parent=self.window)
                 elif kind == "invalid":
@@ -320,7 +307,55 @@ class MurataTestDialog:
                     self.handle_sample(*message[1:])
         except queue.Empty:
             pass
+        if self.attached_to_main:
+            self.update_from_main_state()
         self.window.after(20, self.process_queue)
+
+    def update_from_main_state(self) -> None:
+        if self.state_getter is None:
+            return
+        state = self.state_getter()
+        if state is None:
+            return
+
+        connected = bool(getattr(state, "connected", False))
+        port = getattr(state, "port", None) or self.port_var.get()
+        self.status_var.set(
+            f"Hauptprogramm verbunden: {port} @ {self.baudrate} Baud"
+            if connected else "Hauptverbindung getrennt"
+        )
+        self.valid_packets = int(getattr(state, "valid_packets", 0))
+        self.invalid_lines = int(getattr(state, "invalid_lines", 0))
+        self._update_packet_text()
+
+        sensor_time = getattr(state, "sensor_time_s", None)
+        if sensor_time is None:
+            return
+        self.latest_sensor_time_s = float(sensor_time)
+        self.latest_raw_yaw_deg = float(getattr(state, "raw_yaw_deg", 0.0))
+        self.latest_corrected_yaw_deg = float(getattr(state, "angle_deg", 0.0))
+        self.gyro_var.set(f"{float(getattr(state, 'rate_dps', 0.0)):+.5f} °/s")
+        self.raw_var.set(f"{self.latest_raw_yaw_deg:+.4f}°")
+        self.corrected_var.set(f"{self.latest_corrected_yaw_deg:+.4f}°")
+        self.draw_direction(self.latest_corrected_yaw_deg)
+
+        drift_active = bool(getattr(state, "drift_active", False))
+        progress = float(getattr(state, "drift_progress", 0.0))
+        elapsed = float(getattr(state, "drift_elapsed_s", 0.0))
+        duration = float(getattr(state, "drift_duration_s", 0.0))
+        pending = getattr(state, "pending_drift_dps", None)
+        self.progress.configure(value=max(0.0, min(progress * 100.0, 100.0)))
+        self.drift_button.configure(state="disabled" if drift_active else "normal")
+        if drift_active:
+            self.drift_var.set(f"Messung läuft: {elapsed:.1f} / {duration:.1f} s")
+        elif pending is not None:
+            drift = float(pending)
+            self.drift_var.set(
+                "Driftmessung abgeschlossen\n"
+                f"{drift:+.7f} °/s\n"
+                f"{drift * 60:+.5f} °/min\n"
+                f"{drift * 3600:+.3f} °/h"
+            )
 
     def _update_packet_text(self) -> None:
         self.packet_var.set(f"Gültig: {self.valid_packets} | Ungültig: {self.invalid_lines}")
@@ -352,14 +387,6 @@ class MurataTestDialog:
 
         if self.drift_active:
             self.update_drift_measurement(sensor_time_s, yaw_raw_deg)
-        if self.recording:
-            self.measurements.append(
-                Measurement(
-                    pc_time, sensor_time_s, gyro_z_dps, yaw_raw_deg,
-                    yaw_relative, drift_deg, yaw_corrected,
-                )
-            )
-            self.record_var.set(f"{len(self.measurements)} Datensätze")
 
     def start_drift_measurement(self) -> None:
         if self.latest_sensor_time_s is None:
@@ -371,6 +398,17 @@ class MurataTestDialog:
                 raise ValueError
         except ValueError:
             messagebox.showwarning("Ungültige Dauer", "Bitte eine positive Dauer eingeben.", parent=self.window)
+            return
+        if self.attached_to_main:
+            if self.send_command is None:
+                messagebox.showerror(
+                    "Murata-Test",
+                    "Die Hauptverbindung kann keine Befehle entgegennehmen.",
+                    parent=self.window,
+                )
+                return
+            self.send_command("determine_drift", seconds=duration)
+            self.drift_button.configure(state="disabled")
             return
         self.drift_duration_requested_s = duration
         self.drift_start_sensor_time_s = None
@@ -421,25 +459,15 @@ class MurataTestDialog:
         if self.latest_sensor_time_s is None or self.latest_raw_yaw_deg is None:
             messagebox.showwarning("Keine Daten", "Es liegt noch kein Sensorwert vor.", parent=self.window)
             return
+        if self.attached_to_main:
+            if self.send_command is not None:
+                self.send_command("reset_angle")
+            return
         self.zero_sensor_time_s = self.latest_sensor_time_s
         self.zero_raw_yaw_deg = self.latest_raw_yaw_deg
         self.latest_corrected_yaw_deg = 0.0
         self.corrected_var.set("+0.0000°")
         self.draw_direction(0.0)
-
-    def toggle_recording(self) -> None:
-        if not self.recording:
-            if self.latest_sensor_time_s is None:
-                messagebox.showwarning("Keine Daten", "Zuerst verbinden und Daten abwarten.", parent=self.window)
-                return
-            self.measurements.clear()
-            self.recording = True
-            self.record_button.configure(text="Aufzeichnung stoppen")
-            self.record_var.set("0 Datensätze")
-        else:
-            self.recording = False
-            self.record_button.configure(text="Aufzeichnung starten")
-            self.record_var.set(f"{len(self.measurements)} Datensätze")
 
     def draw_direction(self, yaw_deg: float) -> None:
         self.canvas.delete("all")
@@ -471,76 +499,6 @@ class MurataTestDialog:
             font=("Segoe UI", 13, "bold"), fill="#1f2933",
         )
 
-    def save_excel(self) -> None:
-        if not self.measurements:
-            messagebox.showwarning("Keine Messdaten", "Zuerst eine Aufzeichnung durchführen.", parent=self.window)
-            return
-        try:
-            from openpyxl import Workbook
-            from openpyxl.chart import LineChart, Reference
-        except ImportError:
-            messagebox.showerror(
-                "OpenPyXL fehlt",
-                "Installation: python -m pip install openpyxl",
-                parent=self.window,
-            )
-            return
-
-        filename = filedialog.asksaveasfilename(
-            parent=self.window,
-            title="Messdaten als Excel-Datei speichern",
-            defaultextension=".xlsx",
-            initialfile=f"SCH16T_Test_{datetime.now():%Y%m%d_%H%M%S}.xlsx",
-            filetypes=[("Excel-Arbeitsmappe", "*.xlsx")],
-        )
-        if not filename:
-            return
-
-        workbook = Workbook()
-        summary = workbook.active
-        summary.title = "Übersicht"
-        data_sheet = workbook.create_sheet("Messdaten")
-        summary.append(["SCH16T-K01 Yaw-Test"])
-        for label, value in (
-            ("Exportzeit", datetime.now()),
-            ("COM-Port", self.port_var.get()),
-            ("Baudrate", self.baudrate),
-            ("Messwerte", len(self.measurements)),
-            ("Driftrate [°/s]", self.drift_rate_dps),
-            ("Driftrate [°/h]", self.drift_rate_dps * 3600.0),
-        ):
-            summary.append([label, value])
-
-        data_sheet.append([
-            "PC-Zeit", "Sensorzeit [s]", "Gyro Z [°/s]", "Yaw roh [°]",
-            "Yaw relativ [°]", "Drift [°]", "Yaw korrigiert [°]",
-        ])
-        for item in self.measurements:
-            data_sheet.append([
-                item.pc_time, item.sensor_time_s, item.gyro_z_dps, item.yaw_raw_deg,
-                item.yaw_relative_deg, item.drift_deg, item.yaw_corrected_deg,
-            ])
-        chart = LineChart()
-        chart.title = "Yaw-Verlauf"
-        chart.y_axis.title = "Winkel [°]"
-        chart.x_axis.title = "Sensorzeit [s]"
-        chart.add_data(
-            Reference(data_sheet, min_col=4, max_col=7, min_row=1, max_row=data_sheet.max_row),
-            titles_from_data=True,
-        )
-        chart.set_categories(Reference(data_sheet, min_col=2, min_row=2, max_row=data_sheet.max_row))
-        summary.add_chart(chart, "D3")
-        try:
-            workbook.save(Path(filename))
-        except OSError as exc:
-            messagebox.showerror("Speichern fehlgeschlagen", str(exc), parent=self.window)
-            return
-        messagebox.showinfo(
-            "Gespeichert",
-            f"{len(self.measurements)} Messwerte gespeichert:\n{filename}",
-            parent=self.window,
-        )
-
     def close(self) -> None:
         if self.closed:
             return
@@ -561,10 +519,14 @@ def show_murata_test_dialog(
     *,
     default_port: str,
     baudrate: int,
+    state_getter: Callable[[], Any] | None = None,
+    send_command: Callable[..., None] | None = None,
 ) -> None:
     dialog = MurataTestDialog(
         parent,
         default_port=default_port,
         baudrate=baudrate,
+        state_getter=state_getter,
+        send_command=send_command,
     )
     parent.wait_window(dialog.window)

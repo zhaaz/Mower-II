@@ -20,7 +20,7 @@
         "ccr_radius_mm": 19.05
     },
     "murata": {
-        "port": "COM9",
+        "port": "COM17",
         "baudrate": 115200,
         "default_drift_seconds": 10.0,
         "direction_sign": 1.0
@@ -60,11 +60,25 @@
         "good_rms_mm": 0.10,
         "good_max_residual_mm": 0.20,
         "ok_rms_mm": 0.25,
-        "ok_max_residual_mm": 0.50
+        "ok_max_residual_mm": 0.50,
+        "calibration_points": [
+            ["K1", 100.0, 100.0],
+            ["K2", 100.0, 350.0],
+            ["K3", 350.0, 350.0],
+            ["K4", 400.0, 100.0],
+            ["K5", 200.0, 200.0]
+        ],
+        "calibration_random_radius_mm": 50.0,
+        "minimum_required_measurements": 4,
+        "min_geometry_rank": 2,
+        "allow_scale": true,
+        "max_scale_deviation": 0.0005
     },
     "paths": {
-        "tracker_station_file": "D:/01_Projekte/2025 Absteckwagen II/03 Software/Python/Mower_II/data/tracker_station.txt",
-        "log_dir": "logs",
-        "measurement_plans_dir": "measurement_plans"
+        "tracker_station_file": "data/tracker/tracker_station.txt",
+        "log_dir": "data/logs",
+        "measurement_plans_dir": "data/messungen/messplaene",
+        "calibration_results_dir": "data/messungen/kalibrierung",
+        "projects_dir": "data/projekte"
     }
 }
