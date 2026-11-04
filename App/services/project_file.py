@@ -145,7 +145,14 @@ def build_settings_snapshot(config: Any | None = None) -> dict[str, Any]:
         ),
         "tracker": _object_fields(
             tracker,
-            ["udp_port", "capture_timeout_s", "ccr_radius_mm"],
+            [
+                "udp_port",
+                "capture_timeout_s",
+                "stable_threshold_mm",
+                "stable_required_count",
+                "stable_min_duration_s",
+                "ccr_radius_mm",
+            ],
         ),
         "marker": _object_fields(
             marker,
@@ -243,6 +250,25 @@ def load_project_file(*, path: str | Path, point_class: type[Any]) -> tuple[list
     return points, data
 
 
+def export_points_txt(
+    *,
+    path: str | Path,
+    points: list[Any],
+    project_path: str | Path | None = None,
+) -> None:
+    """Export points in the documented, directly re-importable format."""
+    target = Path(path)
+    lines = _point_export_header(
+        title="Mower II Punktexport",
+        project_path=project_path,
+        columns='Punkt-ID X Y Z Markierungsart "Markierungstext"',
+    )
+    lines.extend(_format_import_point(point) for point in points)
+
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
 def export_project_txt(
     *,
     path: str | Path,
@@ -251,67 +277,101 @@ def export_project_txt(
     config: Any | None = None,
     project_path: str | Path | None = None,
 ) -> None:
+    """Export point data plus the operational marking and measurement results."""
+    del status, config  # Signatur bleibt kompatibel zu bestehenden Aufrufern.
     target = Path(path)
-    snapshot = build_settings_snapshot(config)
-    lines: list[str] = []
-    lines.append("Mower II - Projektexport")
-    lines.append("=" * 80)
-    lines.append(f"Exportiert am: {datetime.now().isoformat(timespec='seconds')}")
-    lines.append(f"Projektdatei: {project_path if project_path else '-'}")
-    lines.append(f"Punkte: {len(points)}")
-    lines.append("")
-
-    lines.append("Projektstatus")
-    lines.append("-" * 80)
-    for key, value in (status or {}).items():
-        lines.append(f"{key}: {_format_value(value)}")
-    lines.append("")
-
-    lines.append("Einstellungen Snapshot")
-    lines.append("-" * 80)
-    for section, values in snapshot.items():
-        lines.append(f"[{section}]")
-        for key, value in values.items():
-            lines.append(f"{key}: {_format_value(value)}")
-        lines.append("")
-
-    lines.append("Punkte")
-    lines.append("-" * 80)
     header = [
-        "name",
-        "x",
-        "y",
-        "z",
-        "marked",
-        "marking_count",
-        "measured_after_marking",
-        "measured_marker_lt_x",
-        "measured_marker_lt_y",
-        "measured_marker_lt_z",
-        "measurement_dx",
-        "measurement_dy",
-        "measurement_dz",
-        "measurement_d2d",
-        "measurement_d3d",
-        "measurement_robot_z_mm",
-        "measurement_z_correction_mm",
-        "measurement_attempts",
-        "measurement_retry_threshold_mm",
-        "measurement_valid",
-        "measurement_warning",
-        "marker_shape",
-        "marker_code",
-        "remark",
+        "Punkt-ID", "X", "Y", "Z", "Markierungsart", "Markierungstext",
+        "Status", "Messzeit", "Mess-X", "Mess-Y", "Mess-Z",
+        "dX", "dY", "dZ", "d2D", "d3D", "Messung gültig",
+        "Messversuche", "Hinweis",
     ]
+    lines = _point_export_header(
+        title="Mower II Full Export",
+        project_path=project_path,
+        columns=";".join(header),
+    )
     lines.append(";".join(header))
     for point in points:
-        row = []
-        for key in header:
-            row.append(_format_value(getattr(point, key, "")))
-        lines.append(";".join(row))
+        row = [
+            getattr(point, "name", ""),
+            getattr(point, "x", ""),
+            getattr(point, "y", ""),
+            getattr(point, "z", ""),
+            getattr(point, "marker_code", ""),
+            f'"{_format_quoted_text(getattr(point, "remark", ""))}"',
+            _export_status(point),
+            getattr(point, "measured_at", ""),
+            getattr(point, "measured_marker_lt_x", ""),
+            getattr(point, "measured_marker_lt_y", ""),
+            getattr(point, "measured_marker_lt_z", ""),
+            getattr(point, "measurement_dx", ""),
+            getattr(point, "measurement_dy", ""),
+            getattr(point, "measurement_dz", ""),
+            getattr(point, "measurement_d2d", ""),
+            getattr(point, "measurement_d3d", ""),
+            _format_measurement_valid(getattr(point, "measurement_valid", None)),
+            getattr(point, "measurement_attempts", ""),
+            getattr(point, "measurement_warning", ""),
+        ]
+        lines.append(";".join(_format_value(value) for value in row))
 
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+
+def _point_export_header(
+    *,
+    title: str,
+    project_path: str | Path | None,
+    columns: str,
+) -> list[str]:
+    return [
+        f"// {title}",
+        f"// Exportiert am: {datetime.now().strftime('%d.%m.%Y %H:%M:%S')}",
+        f"// Projekt: {Path(project_path).name if project_path else '-'}",
+        "// Koordinatensystem: LT / Projektkoordinaten",
+        "// Einheit: mm",
+        f"// Spalten: {columns}",
+        "",
+    ]
+
+
+def _format_import_point(point: Any) -> str:
+    name = _format_point_text(getattr(point, "name", ""))
+    x = _format_value(getattr(point, "x", ""))
+    y = _format_value(getattr(point, "y", ""))
+    z = _format_value(getattr(point, "z", ""))
+    marker_code = _format_value(getattr(point, "marker_code", 1))
+    remark = _format_quoted_text(getattr(point, "remark", ""))
+    return f'{name}  {x}  {y}  {z}  {marker_code}  "{remark}"'
+
+
+def _format_point_text(value: Any) -> str:
+    return str(value).replace("\r", " ").replace("\n", " ").replace("\t", " ").strip()
+
+
+def _format_quoted_text(value: Any) -> str:
+    return _format_point_text(value).replace('"', "'")
+
+
+def _export_status(point: Any) -> str:
+    state = str(getattr(point, "marking_state", "") or "")
+    if state == "marked_measurement_failed":
+        return "markiert, Messung fehlgeschlagen"
+    if bool(getattr(point, "marked", False)) and bool(getattr(point, "measured_after_marking", False)):
+        return "markiert und gemessen"
+    if bool(getattr(point, "marked", False)):
+        return "markiert"
+    return "nicht markiert"
+
+
+def _format_measurement_valid(value: Any) -> str:
+    if value is True:
+        return "ja"
+    if value is False:
+        return "nein"
+    return ""
 
 
 def _format_value(value: Any) -> str:

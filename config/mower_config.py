@@ -51,6 +51,10 @@ class TrackerConfig:
 
     capture_timeout_s: float = 30.0
 
+    stable_threshold_mm: float = 0.1
+    stable_required_count: int = 5
+    stable_min_duration_s: float = 1.0
+
     ccr_radius_mm: float = 19.05
 
 
@@ -400,6 +404,14 @@ def validate_config(config: MowerConfig) -> None:
     except (TypeError, ValueError):
         errors.append("tracker.udp_port muss eine ganze Zahl sein.")
     positive(config.tracker.capture_timeout_s, "tracker.capture_timeout_s")
+    positive(config.tracker.stable_threshold_mm, "tracker.stable_threshold_mm")
+    positive(config.tracker.stable_min_duration_s, "tracker.stable_min_duration_s")
+    try:
+        stable_required_count = int(config.tracker.stable_required_count)
+        if stable_required_count < 2:
+            errors.append("tracker.stable_required_count muss mindestens 2 sein.")
+    except (TypeError, ValueError):
+        errors.append("tracker.stable_required_count muss eine ganze Zahl sein.")
     positive(config.tracker.ccr_radius_mm, "tracker.ccr_radius_mm")
 
     positive(config.murata.baudrate, "murata.baudrate")

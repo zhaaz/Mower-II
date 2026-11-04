@@ -18,6 +18,9 @@
     "tracker": {
         "udp_port": 10000,
         "capture_timeout_s": 30.0,
+        "stable_threshold_mm": 0.1,
+        "stable_required_count": 5,
+        "stable_min_duration_s": 1.0,
         "ccr_radius_mm": 19.05
     },
     "murata": {

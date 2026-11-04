@@ -1,7 +1,6 @@
 # lasertracker_state.py
 
 from dataclasses import dataclass, field
-from datetime import datetime
 from collections import deque
 import math
 
@@ -34,10 +33,11 @@ class LasertrackerState:
 
     stale_threshold_seconds: float = 3.0
     stable_threshold_mm: float = 0.1
-    stable_required_count: int = 3
+    stable_required_count: int = 5
+    stable_min_duration_s: float = 1.0
 
     recent_measurements: deque[TrackerMeasurement] = field(
-        default_factory=lambda: deque(maxlen=20)
+        default_factory=lambda: deque(maxlen=200)
     )
 
     def update_measurement(self, measurement: TrackerMeasurement) -> None:
@@ -72,35 +72,54 @@ class LasertrackerState:
             self.stable = False
 
     def _calculate_stable(self) -> bool:
-        if len(self.recent_measurements) < self.stable_required_count:
-            return False
+        points = self.stability_window()
+        return bool(points) and self.points_are_stable(points)
 
-        points = list(self.recent_measurements)[-self.stable_required_count:]
-        return self.points_are_stable(points)
+    def stability_window(
+            self,
+            points: list[TrackerMeasurement] | None = None,
+    ) -> list[TrackerMeasurement]:
+        """Returns a recent window spanning the configured minimum duration."""
+        history = list(self.recent_measurements) if points is None else list(points)
+        if len(history) < self.stable_required_count:
+            return []
+
+        minimum_duration = max(float(self.stable_min_duration_s), 0.0)
+        if minimum_duration <= 0.0:
+            return history[-self.stable_required_count:]
+
+        latest_timestamp = history[-1].timestamp
+        if latest_timestamp - history[0].timestamp < minimum_duration:
+            return []
+
+        cutoff = latest_timestamp - minimum_duration
+        start_index = 0
+        for index, measurement in enumerate(history):
+            if measurement.timestamp >= cutoff:
+                start_index = max(0, index - 1)
+                break
+
+        window = history[start_index:]
+        if len(window) < self.stable_required_count:
+            return []
+        if window[-1].timestamp - window[0].timestamp < minimum_duration:
+            return []
+        return window
 
     def points_are_stable(self, points: list[TrackerMeasurement]) -> bool:
         if len(points) < self.stable_required_count:
             return False
 
-        xs = [p.x for p in points]
-        ys = [p.y for p in points]
-        zs = [p.z for p in points]
-
-        mean_x = sum(xs) / len(xs)
-        mean_y = sum(ys) / len(ys)
-        mean_z = sum(zs) / len(zs)
-
-        max_distance = 0.0
-
-        for p in points:
-            distance = math.sqrt(
-                (p.x - mean_x) ** 2 +
-                (p.y - mean_y) ** 2 +
-                (p.z - mean_z) ** 2
-            )
-            max_distance = max(max_distance, distance)
-
-        return max_distance <= self.stable_threshold_mm
+        for index, first in enumerate(points):
+            for second in points[index + 1:]:
+                distance = math.sqrt(
+                    (first.x - second.x) ** 2
+                    + (first.y - second.y) ** 2
+                    + (first.z - second.z) ** 2
+                )
+                if distance > self.stable_threshold_mm:
+                    return False
+        return True
 
     def clear(self) -> None:
         self.receiving = False

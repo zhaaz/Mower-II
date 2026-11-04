@@ -76,6 +76,16 @@ class ConfigReloadTests(unittest.TestCase):
         ):
             mower_config.validate_config(candidate)
 
+    def test_tracker_stability_window_is_validated(self) -> None:
+        candidate = copy.deepcopy(self.active_config)
+        candidate.tracker.stable_required_count = 1
+
+        with self.assertRaisesRegex(
+            mower_config.ConfigValidationError,
+            "tracker.stable_required_count",
+        ):
+            mower_config.validate_config(candidate)
+
 
 if __name__ == "__main__":
     unittest.main()

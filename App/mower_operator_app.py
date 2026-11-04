@@ -119,11 +119,13 @@ except Exception as exc:
 
 try:
     from App.services.project_file import (
+        export_points_txt,
         export_project_txt,
         load_project_file,
         save_project_file,
     )
 except Exception as exc:
+    export_points_txt = None
     export_project_txt = None
     load_project_file = None
     save_project_file = None
@@ -158,6 +160,12 @@ try:
 except Exception as exc:
     LasertrackerReceiver = None
     _record_startup_import_error("Lasertracker-Receiver", exc)
+
+try:
+    from App.dialogs.tracker_udp_test_dialog import show_tracker_udp_test_dialog
+except Exception as exc:
+    show_tracker_udp_test_dialog = None
+    _record_startup_import_error("Tracker UDP-Rohdatentest", exc)
 
 try:
     from App.dialogs.trafo_dialog import show_trafo_dialog
@@ -780,7 +788,8 @@ class MowerOperatorApp(ctk.CTk):
         file_menu.add_command(label="Projekt speichern", command=self.save_project)
         file_menu.add_command(label="Projekt speichern unter...", command=self.save_project_as)
         file_menu.add_separator()
-        file_menu.add_command(label="Daten exportieren...", command=self.export_project_txt_dialog)
+        file_menu.add_command(label="Export...", command=self.export_points_txt_dialog)
+        file_menu.add_command(label="Full Export...", command=self.export_project_txt_dialog)
         file_menu.add_command(label="Punktviewer öffnen...", command=self.show_point_viewer)
         file_menu.add_separator()
         file_menu.add_command(label="Punktdatei importieren...", command=self.load_points_dialog)
@@ -803,6 +812,7 @@ class MowerOperatorApp(ctk.CTk):
         tracker_menu = Menu(menu_bar, tearoff=False)
         tracker_menu.add_command(label="UDP-Empfang starten", command=self.start_tracker)
         tracker_menu.add_command(label="UDP-Empfang stoppen", command=self.stop_tracker)
+        tracker_menu.add_command(label="UDP-Rohdatentest...", command=self.show_tracker_udp_test)
         tracker_menu.add_separator()
         tracker_menu.add_command(label="Station laden", command=self.load_tracker_station_default)
         tracker_menu.add_command(label="Station aus Datei wählen...", command=self.load_tracker_position_dialog)
@@ -1806,21 +1816,30 @@ class MowerOperatorApp(ctk.CTk):
         self.refresh_points(keep_map_view=True)
         self._autosave_checkpoint("Punktdaten bearbeitet")
 
+    def export_points_txt_dialog(self) -> None:
+        self._export_txt_dialog(full_export=False)
+
     def export_project_txt_dialog(self) -> None:
-        if export_project_txt is None:
+        self._export_txt_dialog(full_export=True)
+
+    def _export_txt_dialog(self, *, full_export: bool) -> None:
+        export_function = export_project_txt if full_export else export_points_txt
+        dialog_title = "Full Export" if full_export else "Export"
+        if export_function is None:
             messagebox.showerror(
-                "Daten exportieren",
+                dialog_title,
                 "TXT-Exportfunktion ist nicht verfügbar.",
                 parent=self,
             )
             return
 
-        default_name = "mower_export.txt"
+        suffix = "full_export" if full_export else "export"
+        default_name = f"mower_{suffix}.txt"
         if self.project_path is not None:
-            default_name = f"{self.project_path.stem}_export.txt"
+            default_name = f"{self.project_path.stem}_{suffix}.txt"
 
         file_path = filedialog.asksaveasfilename(
-            title="Daten exportieren",
+            title=dialog_title,
             initialdir=str(get_configured_directory("measurement_plans_dir", "data/messungen/messplaene").parent),
             initialfile=default_name,
             defaultextension=".txt",
@@ -1833,16 +1852,20 @@ class MowerOperatorApp(ctk.CTk):
             return
 
         try:
-            export_project_txt(
-                path=file_path,
-                points=self.points,
-                status=self._build_project_status(),
-                config=CONFIG,
-                project_path=self.project_path,
-            )
+            export_kwargs = {
+                "path": file_path,
+                "points": self.points,
+                "project_path": self.project_path,
+            }
+            if full_export:
+                export_kwargs.update(
+                    status=self._build_project_status(),
+                    config=CONFIG,
+                )
+            export_function(**export_kwargs)
         except Exception as exc:
             self.log(f"FEHLER beim Exportieren der Daten: {exc}")
-            messagebox.showerror("Daten exportieren", str(exc), parent=self)
+            messagebox.showerror(dialog_title, str(exc), parent=self)
             self.set_current_action("Datenexport fehlgeschlagen.")
             return
 
@@ -2167,6 +2190,28 @@ class MowerOperatorApp(ctk.CTk):
     # Tracker
     # --------------------------------------------------
 
+    def show_tracker_udp_test(self) -> None:
+        if show_tracker_udp_test_dialog is None:
+            messagebox.showerror(
+                "Tracker UDP-Rohdatentest",
+                "Das UDP-Rohdatenfenster konnte nicht geladen werden.",
+                parent=self,
+            )
+            return
+        if CONFIG is None:
+            messagebox.showerror(
+                "Tracker UDP-Rohdatentest",
+                "CONFIG ist nicht geladen.",
+                parent=self,
+            )
+            return
+
+        show_tracker_udp_test_dialog(
+            parent=self,
+            receiver_getter=lambda: self.tracker_receiver,
+            configured_port=CONFIG.tracker.udp_port,
+        )
+
     def start_tracker(self) -> None:
         self.set_current_action("Tracker UDP-Empfang wird gestartet...")
 
@@ -2193,6 +2238,9 @@ class MowerOperatorApp(ctk.CTk):
             self.tracker_receiver = LasertrackerReceiver(
                 port=CONFIG.tracker.udp_port,
                 bind_ip="0.0.0.0",
+                stable_threshold_mm=CONFIG.tracker.stable_threshold_mm,
+                stable_required_count=CONFIG.tracker.stable_required_count,
+                stable_min_duration_s=CONFIG.tracker.stable_min_duration_s,
                 on_state_changed=self.on_tracker_state_changed,
                 on_log=self.on_tracker_log,
                 on_error=self.on_tracker_error,

@@ -4,6 +4,7 @@ import socket
 import threading
 import time
 import math
+import re
 from typing import Callable
 
 from Lasertracker.lasertracker_state import LasertrackerState, TrackerMeasurement
@@ -25,7 +26,8 @@ class LasertrackerReceiver:
             buffer_size: int = 8192,
             stale_threshold_seconds: float = 3.0,
             stable_threshold_mm: float = 0.1,
-            stable_required_count: int = 3,
+            stable_required_count: int = 5,
+            stable_min_duration_s: float = 1.0,
             on_state_changed: Callable[[LasertrackerState], None] | None = None,
             on_log: Callable[[str], None] | None = None,
             on_error: Callable[[str], None] | None = None,
@@ -38,6 +40,7 @@ class LasertrackerReceiver:
             stale_threshold_seconds=stale_threshold_seconds,
             stable_threshold_mm=stable_threshold_mm,
             stable_required_count=stable_required_count,
+            stable_min_duration_s=stable_min_duration_s,
         )
 
         self.on_state_changed = on_state_changed
@@ -51,6 +54,9 @@ class LasertrackerReceiver:
         self._last_receiving_state: bool | None = None
         self._last_stale_state: bool | None = None
         self._last_stable_state: bool | None = None
+        self._state_lock = threading.RLock()
+        self._raw_datagram_listeners: list[Callable[[bytes, tuple[str, int]], None]] = []
+        self._raw_listener_lock = threading.Lock()
 
     # --------------------------------------------------
     # Start / Stop
@@ -87,7 +93,8 @@ class LasertrackerReceiver:
                 pass
 
         self.socket = None
-        self.state.clear()
+        with self._state_lock:
+            self.state.clear()
         self._notify_state_changed()
         self._log("UDP Receiver gestoppt")
 
@@ -99,7 +106,8 @@ class LasertrackerReceiver:
         while self.running:
             now = time.time()
 
-            self.state.update_age(now)
+            with self._state_lock:
+                self.state.update_age(now)
             self._log_state_changes()
             self._notify_state_changed()
 
@@ -119,13 +127,15 @@ class LasertrackerReceiver:
                 self._error(f"UDP Empfangsfehler: {e}")
                 continue
 
+            self._notify_raw_datagram(data, addr)
             line = self.decode_udp_payload(data)
 
             try:
                 measurement = self.parse_sa_watch_line(line)
 
                 if measurement is not None:
-                    self.state.update_measurement(measurement)
+                    with self._state_lock:
+                        self.state.update_measurement(measurement)
                     self._log_state_changes()
                     self._notify_state_changed()
 
@@ -149,43 +159,33 @@ class LasertrackerReceiver:
     @staticmethod
     def parse_sa_watch_line(line: str) -> TrackerMeasurement | None:
         """
-        Erwartet ungefähr:
-        '...| X, 3744.50, | Y, 1309.42, | Z, 54.65, | ... Units: (mm) ...'
+        Unterstützte SpatialAnalyzer-Ausgaben sind unter anderem:
+
+        - Watch-/Reportformat mit Pipe-Abschnitten:
+          ``...| X, 3744.50, | Y, 1309.42, | Z, 54.65, | Units: (mm) |``
+        - Kompaktes CSV-Format, auch mit Exponentialschreibweise:
+          ``X,3.74450e+003,Y,1.30942e+003,Z,5.465e+001``
         """
 
-        parts = [p.strip() for p in line.split("|")]
+        number = r"[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?"
+        coordinate_pattern = re.compile(
+            rf"(?:^|[|,;])\s*([XYZ])\s*[,=:]\s*({number})",
+            flags=re.IGNORECASE,
+        )
+        coordinates: dict[str, float] = {}
+        for axis, value in coordinate_pattern.findall(line):
+            coordinates[axis.upper()] = float(value)
 
-        x = y = z = None
-        unit = None
+        x = coordinates.get("X")
+        y = coordinates.get("Y")
+        z = coordinates.get("Z")
 
-        for part in parts:
-            if not part:
-                continue
-
-            if "Units:" in part:
-                tail = part.split("Units:", 1)[1].strip().strip(",").strip()
-                if tail.startswith("(") and tail.endswith(")"):
-                    tail = tail[1:-1].strip()
-                unit = tail if tail else "unknown"
-                continue
-
-            if part.startswith("X"):
-                tokens = [t.strip() for t in part.split(",")]
-                if len(tokens) >= 2 and tokens[1]:
-                    x = float(tokens[1])
-                continue
-
-            if part.startswith("Y"):
-                tokens = [t.strip() for t in part.split(",")]
-                if len(tokens) >= 2 and tokens[1]:
-                    y = float(tokens[1])
-                continue
-
-            if part.startswith("Z"):
-                tokens = [t.strip() for t in part.split(",")]
-                if len(tokens) >= 2 and tokens[1]:
-                    z = float(tokens[1])
-                continue
+        unit_match = re.search(
+            r"Units\s*:\s*\(?\s*([A-Za-z]+)",
+            line,
+            flags=re.IGNORECASE,
+        )
+        unit = unit_match.group(1) if unit_match else "unknown"
 
         valid = (
             x is not None and y is not None and z is not None
@@ -202,7 +202,7 @@ class LasertrackerReceiver:
             x=x,
             y=y,
             z=z,
-            unit=unit or "unknown",
+            unit=unit,
             raw=line,
         )
 
@@ -251,22 +251,27 @@ class LasertrackerReceiver:
         start_time = time.time()
 
         while time.time() - start_time < timeout_s:
-            self.state.update_age(time.time())
+            with self._state_lock:
+                self.state.update_age(time.time())
+                stale = self.state.stale
+                recent_points = [
+                    measurement
+                    for measurement in self.state.recent_measurements
+                    if measurement.timestamp >= start_time + min_age_after_start_s
+                ]
+                points_to_check = self.state.stability_window(recent_points)
 
-            if self.state.stale:
+            if stale:
                 time.sleep(0.05)
                 continue
 
-            recent_points = [
-                m for m in self.state.recent_measurements
-                if m.timestamp >= start_time + min_age_after_start_s
-            ]
-
-            if len(recent_points) >= self.state.stable_required_count:
-                points_to_check = recent_points[-self.state.stable_required_count:]
-
-                if self.state.points_are_stable(points_to_check):
-                    return points_to_check[-1]
+            if points_to_check and self.state.points_are_stable(points_to_check):
+                duration_s = points_to_check[-1].timestamp - points_to_check[0].timestamp
+                self._log(
+                    "Stabiler Trackerpunkt bestätigt: "
+                    f"{len(points_to_check)} Werte über {duration_s:.2f} s"
+                )
+                return points_to_check[-1]
 
             time.sleep(0.05)
 
@@ -275,6 +280,33 @@ class LasertrackerReceiver:
     # --------------------------------------------------
     # Callbacks
     # --------------------------------------------------
+
+    def add_raw_datagram_listener(
+            self,
+            listener: Callable[[bytes, tuple[str, int]], None],
+    ) -> None:
+        """Registers a passive observer for the unmodified UDP datagrams."""
+        with self._raw_listener_lock:
+            if listener not in self._raw_datagram_listeners:
+                self._raw_datagram_listeners.append(listener)
+
+    def remove_raw_datagram_listener(
+            self,
+            listener: Callable[[bytes, tuple[str, int]], None],
+    ) -> None:
+        with self._raw_listener_lock:
+            if listener in self._raw_datagram_listeners:
+                self._raw_datagram_listeners.remove(listener)
+
+    def _notify_raw_datagram(self, data: bytes, addr: tuple[str, int]) -> None:
+        with self._raw_listener_lock:
+            listeners = list(self._raw_datagram_listeners)
+
+        for listener in listeners:
+            try:
+                listener(data, addr)
+            except Exception as exc:
+                self._error(f"UDP-Rohdaten-Listener fehlgeschlagen: {exc}")
 
     def _notify_state_changed(self) -> None:
         if self.on_state_changed:

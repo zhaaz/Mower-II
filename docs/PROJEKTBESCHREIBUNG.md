@@ -385,9 +385,37 @@ Die Trackerdaten werden per UDP empfangen. Der lokale Empfangsport steht in
 `tracker.udp_port`. Für eine Punktaufnahme wird höchstens
 `tracker.capture_timeout_s` auf geeignete Daten gewartet.
 
-> **TODO – UDP-Protokoll:** Exaktes Telegrammformat, Dezimaltrennzeichen,
-> Reihenfolge der Koordinaten, Einheit, Sender-IP, Empfänger-IP und verwendeten
-> SpatialAnalyzer Measurement Plan ergänzen.
+Eine Aufnahme gilt erst dann als stabil, wenn mindestens
+`tracker.stable_required_count` neue Messwerte vorliegen, diese gemeinsam
+mindestens `tracker.stable_min_duration_s` abdecken und der größte räumliche
+Abstand zwischen zwei Werten höchstens `tracker.stable_threshold_mm` beträgt.
+Standardmäßig sind das fünf Werte über mindestens eine Sekunde bei maximal
+0,1 mm Streuung. Die Transformationsfahrt beginnt erst nach einer solchen
+Aufnahme mit dem nächsten Punkt. Der Empfangs- und der Transformations-Thread
+greifen synchronisiert auf die Messhistorie zu.
+
+Über **Tracker → UDP-Rohdatentest...** kann der unveränderte Inhalt jedes vom
+Hauptempfänger gelesenen UDP-Datagramms angezeigt werden. Das Fenster hängt
+sich passiv an den bestehenden Empfang an und öffnet deshalb keinen zweiten
+Socket auf demselben Port. Angezeigt werden Empfangszeit, Sender-IP und
+Senderport, Byteanzahl und der als UTF-8 beziehungsweise ersatzweise Latin-1
+dekodierte Text. Die Anzeige kann pausiert und geleert werden. Wird das Fenster
+vor dem UDP-Empfang geöffnet, verbindet es sich nach dessen Start automatisch.
+
+Der Parser akzeptiert sowohl das ausführliche SpatialAnalyzer-Watchformat
+mit getrennten Pipe-Abschnitten als auch die kompakte CSV-Ausgabe. Beispiele:
+
+```text
+...| X, 1851.92, | Y, -1287.62, | Z, -1004.62, | Units: (mm) |
+X,1.851920e+003,Y,-1.287617e+003,Z,-1.004617e+003
+```
+
+Vorzeichen, Dezimalpunkt und wissenschaftliche Schreibweise werden für alle
+drei Achsen unterstützt. Enthält das Telegramm eine `Units:`-Angabe, wird sie
+übernommen; beim kompakten Format ohne Einheit wird intern `unknown` gesetzt.
+
+> **TODO – UDP-Protokoll:** Verbindliche SpatialAnalyzer-Konfiguration,
+> Sender-IP, Empfänger-IP und verwendeten Measurement Plan ergänzen.
 
 > **TODO – Netzwerk:** Freigegebene Netzwerkkonfiguration einschließlich
 > Subnetzmaske, LAN/WLAN-Regeln und Windows-Firewall dokumentieren.
@@ -509,6 +537,22 @@ P_3  1562.204479   -516.751686  -1300.896005  2  "123"
 Im Beispiel werden die drei Punkte mit der Markierungsart `2` und dem
 zusätzlichen Text `123` importiert. Der Text gehört zur auszuführenden
 Markierung und ist nicht mit einem allgemeinen Dateikommentar zu verwechseln.
+
+#### Punkt- und Ergebnisexport
+
+Unter **Datei → Export...** wird die vollständige Punktliste im gleichen,
+wieder einlesbaren Standardformat ausgegeben. Jede Datenzeile enthält
+Punkt-ID, Sollkoordinaten X/Y/Z, Markierungscode und den Markierungstext in
+doppelten Anführungszeichen. Der vorangestellte Kommentarblock nennt
+Exportzeitpunkt, Projektdatei, Koordinatensystem, Einheit und Spaltenaufbau.
+
+**Datei → Full Export...** ergänzt diese Grunddaten um den Absteckstatus, den
+Messzeitpunkt, die berechneten Istkoordinaten der gesetzten Markierung,
+Abweichungen dX/dY/dZ sowie d2D/d3D, Gültigkeit und Anzahl der Messversuche und
+einen möglichen Warnhinweis. Es werden stets alle Projektpunkte ausgegeben;
+nicht durchgeführte oder fehlgeschlagene Arbeitsschritte sind am Status und an
+leeren Messfeldern erkennbar. Koordinaten und Abweichungen werden in
+Millimetern ausgegeben.
 
 Die Kennziffer wird in `App/stakeout_point.py` auf die in
 `XYZ_Robot/marker_shapes.py` definierten Markierungsformen abgebildet:
@@ -650,6 +694,10 @@ Verbindungen erst nach dem Trennen und erneuten Verbinden wirksam.
 |  | `home_z_before_transformation` | Z vor jeder Transformation homen |
 |  | `home_z_before_each_marking` | Z vor jeder Markierung homen |
 | `tracker` | `udp_port` | Lokaler UDP-Port |
+|  | `capture_timeout_s` | Maximale Wartezeit auf eine stabile Aufnahme |
+|  | `stable_threshold_mm` | Maximale räumliche Streuung eines stabilen Fensters |
+|  | `stable_required_count` | Mindestanzahl neuer Werte pro Aufnahme |
+|  | `stable_min_duration_s` | Mindestdauer des stabilen Messfensters |
 |  | `capture_timeout_s` | Timeout einer Punktaufnahme |
 |  | `ccr_radius_mm` | Radius des verwendeten Reflektors |
 | `murata` | `port`, `baudrate` | Serielle Verbindung |
