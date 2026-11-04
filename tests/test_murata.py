@@ -6,6 +6,7 @@ import sys
 import types
 import unittest
 from types import SimpleNamespace
+from unittest.mock import Mock, patch
 
 # Ermöglicht die Logiktests auch ohne installiertes PySerial.
 try:
@@ -91,6 +92,43 @@ class SCH16TTests(unittest.TestCase):
         self.sensor._count_invalid_line()
         self.sensor._count_invalid_line()
         self.assertEqual(self.sensor.snapshot().invalid_lines, 2)
+
+    def test_connect_disables_control_lines_before_opening_port(self) -> None:
+        events: list[str] = []
+
+        class FakeConnection:
+            is_open = False
+
+            def __setattr__(self, name, value):
+                if name in {"dtr", "rts"}:
+                    events.append(f"{name}={value}")
+                object.__setattr__(self, name, value)
+
+            def open(self) -> None:
+                events.append("open")
+                self.is_open = True
+
+            @staticmethod
+            def reset_input_buffer() -> None:
+                events.append("reset_input_buffer")
+
+        connection = FakeConnection()
+        thread = Mock()
+
+        with (
+            patch("Murata.sch16t.serial.Serial", return_value=connection),
+            patch("Murata.sch16t.threading.Thread", return_value=thread),
+        ):
+            self.sensor.connect("COM9", 115200)
+
+        self.assertEqual(
+            events,
+            ["dtr=False", "rts=False", "open", "reset_input_buffer"],
+        )
+        self.assertEqual(connection.port, "COM9")
+        self.assertEqual(connection.baudrate, 115200)
+        self.assertEqual(connection.timeout, 0.25)
+        thread.start.assert_called_once_with()
 
 
 class MurataStateTests(unittest.TestCase):

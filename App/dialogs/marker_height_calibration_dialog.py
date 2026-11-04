@@ -260,6 +260,38 @@ class MarkerHeightCalibrationDialog:
         self.log(f"Neues Z_MARK vorgemerkt: {self.proposed_z_mark:.3f} mm")
         self.update_display()
 
+        z_travel = self._parse_float(self.travel_var.get(), "Z_TRAVEL")
+        if z_travel is None:
+            return
+        try:
+            z_min = float(CONFIG.xyz.z_min)
+            z_max = float(CONFIG.xyz.z_max)
+        except Exception as exc:
+            messagebox.showerror("Markerhöhe", str(exc), parent=self.window)
+            return
+        if not z_min <= z_travel <= z_max:
+            messagebox.showerror(
+                "Markerhöhe",
+                f"Z_TRAVEL={z_travel:.3f} mm liegt außerhalb des "
+                f"Arbeitsbereichs [{z_min:.3f}, {z_max:.3f}] mm.",
+                parent=self.window,
+            )
+            return
+
+        feedrate = float(getattr(CONFIG.xyz, "default_feedrate", 900.0))
+        self.log(
+            f"Z_MARK gesetzt: fahre den Stift auf Z_TRAVEL={z_travel:.3f} mm."
+        )
+        if self.set_current_action:
+            self.set_current_action(
+                f"Markerhöhen-Kalibrierung: fahre auf Z_TRAVEL={z_travel:.3f} mm."
+            )
+        self.send_xyz_command(
+            "move_absolute",
+            z=z_travel,
+            feedrate=feedrate,
+        )
+
     def save_z_mark(self) -> None:
         if self.proposed_z_mark is None:
             z = self._current_z()

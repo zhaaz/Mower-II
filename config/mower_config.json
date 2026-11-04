@@ -41,6 +41,7 @@
         "shape": "plus",
         "size_mm": 40.0,
         "angle_deg": 0.0,
+        "label_mode": "Punktnummer",
         "align_to_tracker_axes": true,
         "measure_after_marking": true,
         "z_mark_mm": 165.9,

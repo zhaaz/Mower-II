@@ -15,6 +15,7 @@ from typing import Any, Callable
 from config.mower_config import (
     CONFIG,
     update_marker_align_to_tracker_axes,
+    update_marker_label_mode,
     update_marker_measure_after_marking,
 )
 from App.services.point_reachability import (
@@ -129,7 +130,12 @@ class PointMarkingDialog:
 
         self.result_by_iid: dict[str, PointReachability] = {}
         self.selected_iids: set[str] = set()
-        self.label_mode_var = tk.StringVar(value=LABEL_POINT_NAME)
+        configured_label_mode = str(
+            getattr(CONFIG.marker, "label_mode", LABEL_POINT_NAME)
+        )
+        if configured_label_mode not in LABEL_OPTIONS:
+            configured_label_mode = LABEL_POINT_NAME
+        self.label_mode_var = tk.StringVar(value=configured_label_mode)
         self.align_to_tracker_axes_var = tk.BooleanVar(
             value=bool(getattr(CONFIG.marker, "align_to_tracker_axes", False))
         )
@@ -214,6 +220,10 @@ class PointMarkingDialog:
             font=FONT_NORMAL,
         )
         self.label_mode_combo.grid(row=0, column=1, sticky="w")
+        self.label_mode_combo.bind(
+            "<<ComboboxSelected>>",
+            self.on_label_mode_changed,
+        )
         ttk.Label(
             label_frame,
             text="Bemerkung wird nur verwendet, wenn sie in der Punktdatei vorhanden ist.",
@@ -627,6 +637,16 @@ class PointMarkingDialog:
             )
         except Exception as exc:
             self.log(f"FEHLER beim Speichern der Markierausrichtung: {exc}")
+            messagebox.showerror("Punkte markieren", str(exc), parent=self.window)
+
+    def on_label_mode_changed(self, _event: tk.Event | None = None) -> None:
+        label_mode = self.label_mode_var.get()
+        CONFIG.marker.label_mode = label_mode
+        try:
+            update_marker_label_mode(label_mode)
+            self.log(f"Beschriftung gespeichert: {label_mode}")
+        except Exception as exc:
+            self.log(f"FEHLER beim Speichern der Beschriftung: {exc}")
             messagebox.showerror("Punkte markieren", str(exc), parent=self.window)
 
 

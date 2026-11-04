@@ -56,6 +56,16 @@ class ConfigReloadTests(unittest.TestCase):
 
         self.assertEqual(self.active_config.xyz.port, previous_port)
 
+    def test_marker_label_mode_is_validated(self) -> None:
+        candidate = copy.deepcopy(self.active_config)
+        candidate.marker.label_mode = "Unbekannt"
+
+        with self.assertRaisesRegex(
+            mower_config.ConfigValidationError,
+            "marker.label_mode",
+        ):
+            mower_config.validate_config(candidate)
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -727,7 +727,7 @@ class MowerOperatorApp(ctk.CTk):
                 ),
             )
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self.set_current_action("Bereit.")
         self.update_status()
 
@@ -1455,7 +1455,7 @@ class MowerOperatorApp(ctk.CTk):
             "Autosave wiederhergestellt; Transformation muss neu bestimmt werden."
         )
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self._update_window_title()
         self._autosave_checkpoint("Autosave-Sitzung wiederhergestellt")
 
@@ -1546,7 +1546,7 @@ class MowerOperatorApp(ctk.CTk):
         self.project_path = None
         self._invalidate_project_transformation("Neues Projekt angelegt.")
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self._update_window_title()
         self._replace_autosave_session("Neues Projekt angelegt")
         self.log(f"Neues Projekt angelegt: {count} Punkt(e) entfernt.")
@@ -1595,7 +1595,7 @@ class MowerOperatorApp(ctk.CTk):
         self.project_path = Path(file_path)
         self._invalidate_project_transformation("Projekt wurde geladen; Transformation muss neu bestimmt werden.")
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self._update_window_title()
         self._replace_autosave_session("Projekt geladen")
 
@@ -1659,7 +1659,7 @@ class MowerOperatorApp(ctk.CTk):
         # Die Wagenpose/Transformation bleibt gültig, da die Geometrie des
         # Systems dadurch nicht verändert wird.
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self._update_window_title()
         self._replace_autosave_session("Punktdatei importiert")
         self.log(f"Punktdatei importiert: {file_path}. Transformation unverändert.")
@@ -1708,7 +1708,7 @@ class MowerOperatorApp(ctk.CTk):
         # Wie beim Standardimport wird nur die Punktliste ersetzt. Eine bereits
         # bestimmte Wagenpose/Transformation bleibt deshalb gültig.
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self._update_window_title()
         self._replace_autosave_session("Freier Punktimport")
         self.log(
@@ -1741,7 +1741,7 @@ class MowerOperatorApp(ctk.CTk):
         # Das Loeschen der Punktliste verändert nicht die Systemgeometrie.
         # Transformation, Wagenanzeige und ARN-Zustand bleiben daher erhalten.
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self._replace_autosave_session("Punktliste gelöscht")
         self.log(f"Punktliste gelöscht: {count} Punkt(e) entfernt. Transformation unverändert.")
         self.set_current_action("Punktliste gelöscht. Transformation unverändert.")
@@ -3800,10 +3800,10 @@ class MowerOperatorApp(ctk.CTk):
         self.points = create_demo_points()
         self.selected_point_name = self.points[0].name if self.points else None
         self._apply_demo_scene()
-        self.refresh_points()
+        self.refresh_points(keep_map_view=False)
         self.log("Demo-Punkte geladen.")
 
-    def refresh_points(self, *, keep_map_view: bool = False) -> None:
+    def refresh_points(self, *, keep_map_view: bool = True) -> None:
         for point in self.points:
             point.selected = point.name == self.selected_point_name
 

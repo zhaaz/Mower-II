@@ -75,7 +75,16 @@ class SCH16T:
         if self.connected:
             return
 
-        connection = serial.Serial(port=port, baudrate=int(baudrate), timeout=0.25)
+        # DTR/RTS vor dem Oeffnen deaktivieren. Beim Arduino Nano ESP32 kann
+        # das Oeffnen mit den PySerial-Standardwerten einen Reset ausloesen;
+        # der Port ist dann zwar offen, liefert aber keinen Messdatenstrom.
+        connection = serial.Serial()
+        connection.port = port
+        connection.baudrate = int(baudrate)
+        connection.timeout = 0.25
+        connection.dtr = False
+        connection.rts = False
+        connection.open()
         connection.reset_input_buffer()
         self.ser = connection
         self.running = True

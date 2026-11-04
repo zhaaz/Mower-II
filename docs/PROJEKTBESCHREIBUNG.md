@@ -285,6 +285,9 @@ Der Markierablauf verwendet drei Z-Höhen:
 | `z_clear_mm` | Kurze Abhebehöhe zwischen Teilstrichen einer Markierung |
 | `z_travel_mm` | Sichere Höhe für längere XY-Bewegungen |
 
+Nach dem Übernehmen der aktuellen Z-Position als neue Markierhöhe fährt die
+Z-Achse automatisch auf die im Dialog angezeigte Höhe `z_travel_mm`.
+
 Ist `home_z_before_each_marking` aktiv, wird Z vor jedem einzelnen
 Markierauftrag neu referenziert. So können sich mögliche Schrittverluste nicht
 von einer Markierung auf die nächste übertragen.
@@ -292,6 +295,10 @@ von einer Markierung auf die nächste übertragen.
 Optional kann nach einer Markierung erneut der Reflektor gemessen werden. Die
 Projektdatei kann dazu Messposition, Abweichungen, Gültigkeit, Warnungen und die
 Anzahl der Messversuche speichern.
+
+Die zuletzt im Absteckdialog gewählte Beschriftungsart (`Keine`,
+`Punktnummer` oder `Bemerkung`) wird in der Config gespeichert und beim
+nächsten Öffnen des Dialogs wiederhergestellt.
 
 ### 6.5 Testmarkierung
 
@@ -628,7 +635,7 @@ Verbindungen erst nach dem Trennen und erneuten Verbinden wirksam.
 |  | `deadband_deg` | Totband gegen Pendeln |
 |  | `command_interval_ms` | Mindestabstand der Motorbefehle |
 |  | `direction_sign` | Drehrichtung der Mechanik |
-| `marker` | `shape`, `size_mm`, `angle_deg` | Form und Geometrie |
+| `marker` | `shape`, `size_mm`, `angle_deg`, `label_mode` | Form, Geometrie und zuletzt verwendete Beschriftungsart |
 |  | `align_to_tracker_axes` | Markierung am LT-System ausrichten |
 |  | `measure_after_marking` | Automatische Nachmessung |
 |  | `z_mark_mm`, `z_clear_mm`, `z_travel_mm` | Markier- und Sicherheitshöhen |

@@ -100,6 +100,10 @@ class MarkerConfig:
 
     angle_deg: float = 0.0
 
+    # Zuletzt verwendete Beschriftung im Absteckdialog. Erlaubte Werte:
+    # "Keine", "Punktnummer" und "Bemerkung".
+    label_mode: str = "Punktnummer"
+
     # Wenn aktiv, werden Markerformen und Beschriftungen an der
     # X-Achse des Lasertracker-Koordinatensystems ausgerichtet.
     # CONFIG.marker.angle_deg bleibt ein zusaetzlicher Winkeloffset.
@@ -410,6 +414,10 @@ def validate_config(config: MowerConfig) -> None:
         errors.append("arn.direction_sign darf nicht 0 sein.")
 
     positive(config.marker.size_mm, "marker.size_mm")
+    if config.marker.label_mode not in {"Keine", "Punktnummer", "Bemerkung"}:
+        errors.append(
+            "marker.label_mode muss Keine, Punktnummer oder Bemerkung sein."
+        )
     z_values = {
         "marker.z_mark_mm": number(config.marker.z_mark_mm, "marker.z_mark_mm"),
         "marker.z_clear_mm": number(config.marker.z_clear_mm, "marker.z_clear_mm"),
@@ -640,6 +648,17 @@ def update_marker_measure_after_marking(enabled: bool) -> None:
 
     config = load_config()
     config.marker.measure_after_marking = bool(enabled)
+    save_config(config)
+
+
+def update_marker_label_mode(label_mode: str) -> None:
+    """Speichert die zuletzt verwendete Beschriftung im Absteckdialog."""
+
+    value = str(label_mode)
+    if value not in {"Keine", "Punktnummer", "Bemerkung"}:
+        raise ValueError(f"Unbekannte Beschriftung: {value}")
+    config = load_config()
+    config.marker.label_mode = value
     save_config(config)
 
 
