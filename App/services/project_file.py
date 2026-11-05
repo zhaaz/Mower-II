@@ -148,6 +148,7 @@ def build_settings_snapshot(config: Any | None = None) -> dict[str, Any]:
             [
                 "udp_port",
                 "capture_timeout_s",
+                "capture_settle_time_s",
                 "stable_threshold_mm",
                 "stable_required_count",
                 "stable_min_duration_s",
@@ -159,6 +160,7 @@ def build_settings_snapshot(config: Any | None = None) -> dict[str, Any]:
             [
                 "shape",
                 "size_mm",
+                "text_height_mm",
                 "angle_deg",
                 "align_to_tracker_axes",
                 "measure_after_marking",

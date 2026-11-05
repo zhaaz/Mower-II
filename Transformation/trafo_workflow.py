@@ -54,6 +54,9 @@ class TrafoWorkflowConfig:
     tracker_capture_timeout_s: float = field(
         default_factory=lambda: float(CONFIG.tracker.capture_timeout_s)
     )
+    tracker_settle_time_s: float = field(
+        default_factory=lambda: float(CONFIG.tracker.capture_settle_time_s)
+    )
 
     allow_scale: bool = field(
         default_factory=lambda: bool(CONFIG.transformation.allow_scale)
@@ -371,13 +374,14 @@ class TrafoWorkflow:
         self._status(
             f"{point_name}: warte max. "
             f"{self.config.tracker_capture_timeout_s:.1f} s "
-            f"auf stabilen Trackerpunkt."
+            f"auf stabilen Trackerpunkt "
+            f"(Beruhigungszeit {self.config.tracker_settle_time_s:.1f} s)."
         )
 
         try:
             measurement = self.tracker_receiver.capture_stable_point(
                 timeout_s=self.config.tracker_capture_timeout_s,
-                min_age_after_start_s=0.0,
+                min_age_after_start_s=self.config.tracker_settle_time_s,
             )
         except TimeoutError as exc:
             raise TimeoutError(
@@ -389,7 +393,10 @@ class TrafoWorkflow:
         self._log(
             f"{point_name}: "
             f"Robot=({xyz_state.x:.3f}, {xyz_state.y:.3f}, {robot_z:.3f}) | "
-            f"Tracker=({measurement.x:.3f}, {measurement.y:.3f}, {measurement.z:.3f})"
+            f"Tracker-Mittel=({measurement.x:.3f}, {measurement.y:.3f}, {measurement.z:.3f}) | "
+            f"Fenster={measurement.sample_count} Werte / "
+            f"{measurement.window_duration_s:.2f} s / "
+            f"max. Streuung={measurement.max_spread_mm:.3f} mm"
         )
 
         return {

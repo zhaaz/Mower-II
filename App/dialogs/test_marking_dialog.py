@@ -10,8 +10,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Any, Callable
 
-from config.mower_config import CONFIG
-from XYZ_Robot.marker_shapes import MARKER_SHAPES
+from config.mower_config import CONFIG, update_marker_defaults
+from XYZ_Robot.marker_shapes import MARKER_CIRCLE_RADII, MARKER_SHAPES
 from XYZ_Robot.stroke_font import STROKE_FONT
 
 
@@ -28,12 +28,18 @@ SHAPE_LABELS: dict[str, str] = {
     "cross": "Kreuz (x)",
     "circle_point": "Kreis mit Mittelpunkt",
     "plus_circle": "Plus mit Kreis",
+    "plus_double_circle": "Plus mit Doppelkreis",
+    "plus_open_point": "Plus mit freier Mitte und Punkt",
+    "cross_open_point": "X mit freier Mitte und Punkt",
+    "square_point": "Quadrat mit Mittelpunkt",
 }
 SHAPE_BY_LABEL = {label: shape for shape, label in SHAPE_LABELS.items()}
 
 DEFAULT_TEXT_HEIGHT_MM = 8.0
 MIN_TEXT_HEIGHT_MM = 1.0
 MAX_TEXT_HEIGHT_MM = 50.0
+MIN_MARKER_SIZE_MM = 1.0
+MAX_MARKER_SIZE_MM = 200.0
 
 
 def show_test_marking_dialog(
@@ -82,8 +88,13 @@ class TestMarkingDialog:
             default_shape = "plus"
 
         self.shape_var = tk.StringVar(value=SHAPE_LABELS[default_shape])
+        self.marker_size_var = tk.StringVar(
+            value=f"{float(getattr(CONFIG.marker, 'size_mm', 10.0)):.1f}"
+        )
         self.text_var = tk.StringVar(value="")
-        self.text_height_var = tk.StringVar(value=f"{DEFAULT_TEXT_HEIGHT_MM:.1f}")
+        self.text_height_var = tk.StringVar(
+            value=f"{float(getattr(CONFIG.marker, 'text_height_mm', DEFAULT_TEXT_HEIGHT_MM)):.1f}"
+        )
         self.position_var = tk.StringVar(value="X=-   Y=-   Z=-")
         self.status_var = tk.StringVar(value="Bereit.")
 
@@ -161,14 +172,29 @@ class TestMarkingDialog:
         )
         self.shape_combo.grid(row=0, column=1, pady=4, sticky="ew")
 
-        ttk.Label(settings, text="Optionaler Text:", style="TestMark.TLabel").grid(
+        ttk.Label(settings, text="Markierungsgröße [mm]:", style="TestMark.TLabel").grid(
             row=1, column=0, padx=(0, 10), pady=4, sticky="w"
         )
+        self.marker_size_entry = ttk.Entry(
+            settings,
+            textvariable=self.marker_size_var,
+            width=12,
+            font=FONT_NORMAL,
+        )
+        self.marker_size_entry.grid(row=1, column=1, pady=4, sticky="w")
+
+        ttk.Label(
+            settings,
+            text="Optionaler Testtext (wird nicht gespeichert):",
+            style="TestMark.TLabel",
+        ).grid(
+            row=2, column=0, padx=(0, 10), pady=4, sticky="w"
+        )
         self.text_entry = ttk.Entry(settings, textvariable=self.text_var, font=FONT_NORMAL)
-        self.text_entry.grid(row=1, column=1, pady=4, sticky="ew")
+        self.text_entry.grid(row=2, column=1, pady=4, sticky="ew")
 
         ttk.Label(settings, text="Textgröße [mm]:", style="TestMark.TLabel").grid(
-            row=2, column=0, padx=(0, 10), pady=4, sticky="w"
+            row=3, column=0, padx=(0, 10), pady=4, sticky="w"
         )
         self.text_height_entry = ttk.Entry(
             settings,
@@ -176,20 +202,23 @@ class TestMarkingDialog:
             width=12,
             font=FONT_NORMAL,
         )
-        self.text_height_entry.grid(row=2, column=1, pady=4, sticky="w")
+        self.text_height_entry.grid(row=3, column=1, pady=4, sticky="w")
 
-        marker_size = float(getattr(CONFIG.marker, "size_mm", 10.0))
         ttk.Label(
             settings,
-            text=f"Markierungsgröße aus Config: {marker_size:.1f} mm",
+            text=(
+                "‚Als Standard speichern‘ übernimmt Markierungsart, "
+                "Markierungsgröße und Textgröße."
+            ),
+            wraplength=540,
             style="TestMark.TLabel",
-        ).grid(row=3, column=0, columnspan=2, pady=(8, 2), sticky="w")
+        ).grid(row=4, column=0, columnspan=2, pady=(6, 2), sticky="w")
 
         ttk.Label(settings, text="Aktuelle XYZ-Position:", style="TestMarkBold.TLabel").grid(
-            row=4, column=0, padx=(0, 10), pady=(8, 2), sticky="w"
+            row=5, column=0, padx=(0, 10), pady=(8, 2), sticky="w"
         )
         ttk.Label(settings, textvariable=self.position_var, style="TestMark.TLabel").grid(
-            row=4, column=1, pady=(8, 2), sticky="w"
+            row=5, column=1, pady=(8, 2), sticky="w"
         )
 
         preview_frame = ttk.LabelFrame(
@@ -223,6 +252,7 @@ class TestMarkingDialog:
         buttons.grid(row=4, column=0, sticky="ew")
         buttons.grid_columnconfigure(0, weight=1)
         buttons.grid_columnconfigure(1, weight=1)
+        buttons.grid_columnconfigure(2, weight=1)
 
         self.btn_close = ttk.Button(
             buttons,
@@ -232,16 +262,25 @@ class TestMarkingDialog:
         )
         self.btn_close.grid(row=0, column=0, padx=(0, 6), sticky="ew")
 
+        self.btn_save_default = ttk.Button(
+            buttons,
+            text="Form und Größen als Standard",
+            command=self.save_marker_default,
+            style="TestMark.TButton",
+        )
+        self.btn_save_default.grid(row=0, column=1, padx=6, sticky="ew")
+
         self.btn_execute = ttk.Button(
             buttons,
             text="Testmarkierung durchführen",
             command=self.start_test_marking,
             style="TestMark.TButton",
         )
-        self.btn_execute.grid(row=0, column=1, padx=(6, 0), sticky="ew")
+        self.btn_execute.grid(row=0, column=2, padx=(6, 0), sticky="ew")
 
     def _bind_preview_updates(self) -> None:
         self.shape_var.trace_add("write", lambda *_args: self.update_preview())
+        self.marker_size_var.trace_add("write", lambda *_args: self.update_preview())
         self.text_var.trace_add("write", lambda *_args: self.update_preview())
         self.text_height_var.trace_add("write", lambda *_args: self.update_preview())
 
@@ -260,7 +299,7 @@ class TestMarkingDialog:
 
             shape = self.selected_shape()
             text = self.text_var.get().strip().upper()
-            marker_size = float(getattr(CONFIG.marker, "size_mm", 10.0))
+            marker_size = self.parse_marker_size()
             angle_deg = float(getattr(CONFIG.marker, "angle_deg", 0.0))
             text_height = self.parse_text_height(require_value=False)
 
@@ -289,6 +328,19 @@ class TestMarkingDialog:
             self.preview.create_line(12, height / 2, width - 12, height / 2, fill="#eeeeee")
 
             for stroke in strokes:
+                if len(stroke) == 1:
+                    x, y = stroke[0]
+                    canvas_x = width / 2 + (x - center_x) * scale
+                    canvas_y = height / 2 - (y - center_y) * scale
+                    self.preview.create_oval(
+                        canvas_x - 3,
+                        canvas_y - 3,
+                        canvas_x + 3,
+                        canvas_y + 3,
+                        fill="#111111",
+                        outline="#111111",
+                    )
+                    continue
                 if len(stroke) < 2:
                     continue
                 coords: list[float] = []
@@ -322,6 +374,7 @@ class TestMarkingDialog:
 
         try:
             shape = self.selected_shape()
+            marker_size = self.parse_marker_size()
             text = self.text_var.get().strip()
             text_height = self.parse_text_height(require_value=bool(text))
             self.validate_text(text)
@@ -341,6 +394,7 @@ class TestMarkingDialog:
             f"Testmarkierung an der aktuellen Position durchführen?\n\n"
             f"Mittelpunkt: X={x:.3f} mm, Y={y:.3f} mm\n"
             f"Markierung: {marker_label}\n"
+            f"Größe: {marker_size:.1f} mm\n"
             f"Beschriftung: {text_info}\n\n"
             "Der Stift wird dabei auf Z_MARK abgesenkt.",
             parent=self.window,
@@ -353,17 +407,24 @@ class TestMarkingDialog:
         self.status_var.set("Aktuelle Position wird gelesen...")
         self.log(
             f"Testmarkierung angefordert: {shape}, "
-            f"Text={text_info}, Textgröße={text_height:.1f} mm."
+            f"Größe={marker_size:.1f} mm, Text={text_info}, "
+            f"Textgröße={text_height:.1f} mm."
         )
 
         self.workflow_thread = threading.Thread(
             target=self._workflow_main,
-            args=(shape, text, text_height),
+            args=(shape, text, text_height, marker_size),
             daemon=True,
         )
         self.workflow_thread.start()
 
-    def _workflow_main(self, shape: str, text: str, text_height: float) -> None:
+    def _workflow_main(
+            self,
+            shape: str,
+            text: str,
+            text_height: float,
+            marker_size: float,
+    ) -> None:
         try:
             self.send_robot_command("read_position", timeout_s=30.0)
             self.validate_runtime_state(require_position=True)
@@ -382,7 +443,7 @@ class TestMarkingDialog:
                 x=x,
                 y=y,
                 label=text,
-                marker_size=float(getattr(CONFIG.marker, "size_mm", 10.0)),
+                marker_size=marker_size,
                 marker_shape=shape,
                 text_height=text_height,
                 angle_deg=float(getattr(CONFIG.marker, "angle_deg", 0.0)),
@@ -434,6 +495,51 @@ class TestMarkingDialog:
         if shape is None or shape not in MARKER_SHAPES:
             raise ValueError(f"Unbekannte Markierung: {label}")
         return shape
+
+    def parse_marker_size(self) -> float:
+        raw = self.marker_size_var.get().strip().replace(",", ".")
+        try:
+            value = float(raw)
+        except ValueError as exc:
+            raise ValueError("Die Markierungsgröße muss eine Zahl sein.") from exc
+        if not (MIN_MARKER_SIZE_MM <= value <= MAX_MARKER_SIZE_MM):
+            raise ValueError(
+                f"Die Markierungsgröße muss zwischen {MIN_MARKER_SIZE_MM:.1f} "
+                f"und {MAX_MARKER_SIZE_MM:.1f} mm liegen."
+            )
+        return value
+
+    def save_marker_default(self) -> None:
+        try:
+            shape = self.selected_shape()
+            marker_size = self.parse_marker_size()
+            text_height = self.parse_text_height(require_value=True)
+            update_marker_defaults(
+                shape=shape,
+                size_mm=marker_size,
+                text_height_mm=text_height,
+            )
+        except (ValueError, OSError) as exc:
+            messagebox.showerror("Standardmarkierung speichern", str(exc), parent=self.window)
+            return
+
+        self.status_var.set(
+            f"Standard gespeichert: {SHAPE_LABELS[shape]}, "
+            f"{marker_size:.1f} mm, Text {text_height:.1f} mm."
+        )
+        self.log(
+            f"Marker-Standard gespeichert: {shape}, Größe={marker_size:.1f} mm, "
+            f"Textgröße={text_height:.1f} mm."
+        )
+        messagebox.showinfo(
+            "Standardmarkierung speichern",
+            f"Markierungsart und Größen wurden als Standard gespeichert.\n\n"
+            f"Markierung: {SHAPE_LABELS[shape]}\n"
+            f"Markierungsgröße: {marker_size:.1f} mm\n"
+            f"Textgröße: {text_height:.1f} mm\n\n"
+            "Der optionale Testtext wurde nicht gespeichert.",
+            parent=self.window,
+        )
 
     def parse_text_height(self, *, require_value: bool) -> float:
         raw = self.text_height_var.get().strip().replace(",", ".")
@@ -510,7 +616,9 @@ class TestMarkingDialog:
     def set_controls_enabled(self, enabled: bool) -> None:
         self.btn_execute.configure(state="normal" if enabled else "disabled")
         self.btn_close.configure(state="normal" if enabled else "disabled")
+        self.btn_save_default.configure(state="normal" if enabled else "disabled")
         self.shape_combo.configure(state="readonly" if enabled else "disabled")
+        self.marker_size_entry.configure(state="normal" if enabled else "disabled")
         self.text_entry.configure(state="normal" if enabled else "disabled")
         self.text_height_entry.configure(state="normal" if enabled else "disabled")
 
@@ -591,10 +699,8 @@ def build_preview_strokes(
             for x, y in stroke
         ])
 
-    if shape == "circle_point":
-        strokes.append(_circle_points(marker_size / 2.0, angle_deg))
-    elif shape == "plus_circle":
-        strokes.append(_circle_points(marker_size * 0.7 / 2.0, angle_deg))
+    for radius_factor in MARKER_CIRCLE_RADII.get(shape, ()):
+        strokes.append(_circle_points(marker_size * radius_factor, angle_deg))
 
     if text:
         text = text.upper()

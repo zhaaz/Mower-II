@@ -27,6 +27,10 @@ MARKER_LABELS = {
     2: "2 – Kreuz (x)",
     3: "3 – Kreis mit Mittelpunkt",
     4: "4 – Plus mit Kreis",
+    5: "5 – Plus mit Doppelkreis",
+    6: "6 – Plus mit freier Mitte und Punkt",
+    7: "7 – X mit freier Mitte und Punkt",
+    8: "8 – Quadrat mit Mittelpunkt",
 }
 
 

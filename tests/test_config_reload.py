@@ -66,6 +66,16 @@ class ConfigReloadTests(unittest.TestCase):
         ):
             mower_config.validate_config(candidate)
 
+    def test_global_tracker_capture_timeout_must_be_positive(self) -> None:
+        candidate = copy.deepcopy(self.active_config)
+        candidate.tracker.capture_timeout_s = 0.0
+
+        with self.assertRaisesRegex(
+            mower_config.ConfigValidationError,
+            "tracker.capture_timeout_s",
+        ):
+            mower_config.validate_config(candidate)
+
     def test_z_feedrate_must_be_positive(self) -> None:
         candidate = copy.deepcopy(self.active_config)
         candidate.xyz.feedrate_z = 0.0
@@ -85,6 +95,34 @@ class ConfigReloadTests(unittest.TestCase):
             "tracker.stable_required_count",
         ):
             mower_config.validate_config(candidate)
+
+    def test_tracker_zero_minimum_duration_is_valid(self) -> None:
+        candidate = copy.deepcopy(self.active_config)
+        candidate.tracker.stable_min_duration_s = 0.0
+        candidate.tracker.capture_settle_time_s = 0.0
+
+        mower_config.validate_config(candidate)
+
+    def test_marker_defaults_are_saved_and_applied_in_place(self) -> None:
+        candidate = copy.deepcopy(self.active_config)
+
+        with (
+            patch.object(mower_config, "load_config", return_value=candidate),
+            patch.object(mower_config, "save_config") as save_config,
+        ):
+            mower_config.update_marker_defaults(
+                shape="plus_double_circle",
+                size_mm=55.0,
+                text_height_mm=9.5,
+            )
+
+        self.assertEqual(candidate.marker.shape, "plus_double_circle")
+        self.assertEqual(candidate.marker.size_mm, 55.0)
+        self.assertEqual(candidate.marker.text_height_mm, 9.5)
+        self.assertEqual(self.active_config.marker.shape, "plus_double_circle")
+        self.assertEqual(self.active_config.marker.size_mm, 55.0)
+        self.assertEqual(self.active_config.marker.text_height_mm, 9.5)
+        save_config.assert_called_once_with(candidate)
 
 
 if __name__ == "__main__":

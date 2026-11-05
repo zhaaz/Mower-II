@@ -34,6 +34,15 @@ class FlexiblePointImportTests(unittest.TestCase):
         self.assertEqual(points[0].marker_code, 3)
         self.assertEqual(points[0].remark, "Labor")
 
+    def test_new_marker_code_can_be_imported(self) -> None:
+        path = self._write("1 2 3\n")
+        settings = FlexibleImportSettings(fixed_marker_code=8)
+
+        point = load_points_flexible(path, settings)[0]
+
+        self.assertEqual(point.marker_code, 8)
+        self.assertEqual(point.marker_shape, "square_point")
+
     def test_columns_can_be_freely_assigned(self) -> None:
         path = self._write(
             "Titelzeile\n"

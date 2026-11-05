@@ -13,6 +13,9 @@ class TrackerMeasurement:
     z: float
     unit: str = "unknown"
     raw: str = ""
+    sample_count: int = 1
+    window_duration_s: float = 0.0
+    max_spread_mm: float = 0.0
 
 
 @dataclass
@@ -33,8 +36,8 @@ class LasertrackerState:
 
     stale_threshold_seconds: float = 3.0
     stable_threshold_mm: float = 0.1
-    stable_required_count: int = 5
-    stable_min_duration_s: float = 1.0
+    stable_required_count: int = 3
+    stable_min_duration_s: float = 0.0
 
     recent_measurements: deque[TrackerMeasurement] = field(
         default_factory=lambda: deque(maxlen=200)
@@ -110,6 +113,12 @@ class LasertrackerState:
         if len(points) < self.stable_required_count:
             return False
 
+        return self.max_pairwise_distance(points) <= self.stable_threshold_mm
+
+    @staticmethod
+    def max_pairwise_distance(points: list[TrackerMeasurement]) -> float:
+        maximum = 0.0
+
         for index, first in enumerate(points):
             for second in points[index + 1:]:
                 distance = math.sqrt(
@@ -117,9 +126,8 @@ class LasertrackerState:
                     + (first.y - second.y) ** 2
                     + (first.z - second.z) ** 2
                 )
-                if distance > self.stable_threshold_mm:
-                    return False
-        return True
+                maximum = max(maximum, distance)
+        return maximum
 
     def clear(self) -> None:
         self.receiving = False

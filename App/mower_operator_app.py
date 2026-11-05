@@ -806,7 +806,7 @@ class MowerOperatorApp(ctk.CTk):
         xyz_menu.add_command(label="Trennen", command=self.disconnect_xyz)
         xyz_menu.add_separator()
         xyz_menu.add_command(label="Homing", command=self.home_xyz)
-        xyz_menu.add_command(label="Manuelle Steuerung...", command=self.move_xyz_to_position_dialog)
+        xyz_menu.add_command(label="XYZ bedienen...", command=self.move_xyz_to_position_dialog)
         menu_bar.add_cascade(label="XYZ", menu=xyz_menu)
 
         tracker_menu = Menu(menu_bar, tearoff=False)
@@ -2034,6 +2034,10 @@ class MowerOperatorApp(ctk.CTk):
                     self.set_current_action("XYZ-Homing läuft...")
                 elif "Homing abgeschlossen" in message:
                     self.set_current_action("XYZ-Homing abgeschlossen.")
+                elif message.startswith("Homing ") and message.endswith(" gestartet"):
+                    self.set_current_action(f"XYZ-{message}...")
+                elif message.startswith("Homing ") and message.endswith(" abgeschlossen"):
+                    self.set_current_action(f"XYZ-{message}.")
                 elif "Z-Homing vor Transformation gestartet" in message:
                     self.transformation_z_prepare_started = True
                     self.set_current_action("Z-Homing vor Transformation läuft...")
@@ -2061,11 +2065,12 @@ class MowerOperatorApp(ctk.CTk):
             messagebox.showerror("XYZ", str(exc), parent=self)
             return False
 
-    def connect_xyz(self) -> None:
+    def connect_xyz(self, parent: tk.Misc | None = None) -> None:
         self.set_current_action("XYZ wird verbunden...")
+        dialog_parent = parent if parent is not None else self
 
         if CONFIG is None:
-            messagebox.showerror("XYZ", "CONFIG ist nicht geladen.", parent=self)
+            messagebox.showerror("XYZ", "CONFIG ist nicht geladen.", parent=dialog_parent)
             self.set_current_action("Fehler: CONFIG nicht geladen.")
             return
 
@@ -2073,13 +2078,13 @@ class MowerOperatorApp(ctk.CTk):
             messagebox.showerror(
                 "XYZ",
                 "XYZ-Connect-Dialog ist nicht verfügbar.",
-                parent=self,
+                parent=dialog_parent,
             )
             self.set_current_action("Fehler: XYZ-Connect-Dialog nicht verfügbar.")
             return
 
         selected_port = show_xyz_connect_dialog(
-            parent=self,
+            parent=dialog_parent,
             default_port=CONFIG.xyz.port,
             baudrate=CONFIG.xyz.baudrate,
         )
@@ -2142,13 +2147,7 @@ class MowerOperatorApp(ctk.CTk):
             self.set_current_action("XYZ-Homing konnte nicht gestartet werden.")
 
     def move_xyz_to_position_dialog(self) -> None:
-        self.set_current_action("XYZ manuell bewegen...")
-
-        if not self.xyz_ready:
-            self.log("XYZ-Bewegungsdialog nicht möglich: XYZ ist nicht verbunden.")
-            messagebox.showwarning("XYZ bewegen", "XYZ ist nicht verbunden.", parent=self)
-            self.set_current_action("XYZ-Bewegung nicht möglich: XYZ nicht verbunden.")
-            return
+        self.set_current_action("XYZ bedienen...")
 
         if show_xyz_manual_move_dialog is None:
             messagebox.showerror(
@@ -2164,6 +2163,8 @@ class MowerOperatorApp(ctk.CTk):
             config=CONFIG,
             xyz_state_getter=lambda: self.xyz_state,
             send_xyz_command=self._send_xyz_command,
+            connect_xyz=self.connect_xyz,
+            disconnect_xyz=self.disconnect_xyz,
             read_xyz_position=self.read_xyz_position,
             log=self.log,
             set_current_action=self.set_current_action,
@@ -3986,6 +3987,10 @@ class MowerOperatorApp(ctk.CTk):
             "cross": "Kreuz",
             "circle_point": "Kreis/Punkt",
             "plus_circle": "Plus/Kreis",
+            "plus_double_circle": "Plus/Doppelkreis",
+            "plus_open_point": "Plus/freie Mitte/Punkt",
+            "cross_open_point": "X/freie Mitte/Punkt",
+            "square_point": "Quadrat/Punkt",
             "none": "Keine",
         }
         return labels.get(str(marker_shape).strip(), str(marker_shape).strip() or "-")
@@ -3997,6 +4002,10 @@ class MowerOperatorApp(ctk.CTk):
             "cross": "X",
             "circle_point": "○",
             "plus_circle": "+○",
+            "plus_double_circle": "+◎",
+            "plus_open_point": "+·",
+            "cross_open_point": "X·",
+            "square_point": "□·",
             "none": "-",
         }
         return symbols.get(marker_shape, self._marker_shape_label(marker_shape))

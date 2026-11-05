@@ -99,6 +99,9 @@ class XYZRobotWorker:
         elif command == "home_all":
             self._home_all()
 
+        elif command == "home_axis":
+            self._home_axis(**kwargs)
+
         elif command == "prepare_transformation_z":
             self._prepare_transformation_z(**kwargs)
 
@@ -133,7 +136,7 @@ class XYZRobotWorker:
         self.robot.connect()
 
         self.state.connected = True
-        self.state.homed = False
+        self.state.clear_homing()
         self.state.port = port
         self.state.baudrate = baudrate
         self.state.status_text = "Connected"
@@ -148,7 +151,7 @@ class XYZRobotWorker:
         self._disconnect_silent()
 
         self.state.connected = False
-        self.state.homed = False
+        self.state.clear_homing()
         self.state.status_text = "Not Connected"
         self.state.error_text = None
         self.state.clear_position()
@@ -174,17 +177,41 @@ class XYZRobotWorker:
     def _home_all(self) -> None:
         robot = self._require_robot()
 
+        self.state.clear_homing()
         self.state.status_text = "Homing"
         self._notify_state_changed()
         self._emit_info("Homing gestartet")
 
         robot.homing()
 
-        self.state.homed = True
+        self.state.set_all_homed()
         self.state.status_text = "Connected"
 
         self._emit_info("Homing abgeschlossen")
 
+        self._read_position()
+
+    def _home_axis(self, axis: str) -> None:
+        robot = self._require_robot()
+        normalized = str(axis).upper()
+        homing_functions = {
+            "X": robot.homing_x,
+            "Y": robot.homing_y,
+            "Z": robot.homing_z,
+        }
+        if normalized not in homing_functions:
+            raise ValueError(f"Unbekannte Homing-Achse: {axis}")
+
+        self.state.clear_axis_homing(normalized)
+        self.state.status_text = f"Homing {normalized}"
+        self._notify_state_changed()
+        self._emit_info(f"Homing {normalized} gestartet")
+
+        homing_functions[normalized]()
+        self.state.set_axis_homed(normalized)
+        self.state.status_text = "Connected"
+
+        self._emit_info(f"Homing {normalized} abgeschlossen")
         self._read_position()
 
     def _prepare_transformation_z(self, z_travel_mm: float) -> None:
@@ -201,10 +228,12 @@ class XYZRobotWorker:
             )
 
         self.state.status_text = "Homing Z"
+        self.state.clear_axis_homing("Z")
         self._notify_state_changed()
         self._emit_info("Z-Homing vor Transformation gestartet")
 
         robot.homing_z()
+        self.state.set_axis_homed("Z")
 
         self.state.status_text = "Moving"
         self._notify_state_changed()
@@ -378,28 +407,32 @@ class XYZRobotWorker:
             )
 
         label_text = str(label).strip() if label is not None else ""
-        if label_text:
-            self._emit_info(f"Markiere Punkt {label_text}: X={x:.3f}, Y={y:.3f}{marker_heights}")
-            robot.mark_point_with_label(
-                x=x,
-                y=y,
-                label=label_text,
-                marker_size=marker_size,
-                marker_shape=marker_shape,
-                text_height=text_height,
-                angle_deg=angle_deg,
-            )
-            done_text = f"Punkt {label_text} markiert"
-        else:
-            self._emit_info(f"Markiere Punkt ohne Beschriftung: X={x:.3f}, Y={y:.3f}{marker_heights}")
-            robot.mark_point(
-                x=x,
-                y=y,
-                size=marker_size,
-                shape=marker_shape,
-                angle_deg=angle_deg,
-            )
-            done_text = "Punkt ohne Beschriftung markiert"
+        try:
+            if label_text:
+                self._emit_info(f"Markiere Punkt {label_text}: X={x:.3f}, Y={y:.3f}{marker_heights}")
+                robot.mark_point_with_label(
+                    x=x,
+                    y=y,
+                    label=label_text,
+                    marker_size=marker_size,
+                    marker_shape=marker_shape,
+                    text_height=text_height,
+                    angle_deg=angle_deg,
+                )
+                done_text = f"Punkt {label_text} markiert"
+            else:
+                self._emit_info(f"Markiere Punkt ohne Beschriftung: X={x:.3f}, Y={y:.3f}{marker_heights}")
+                robot.mark_point(
+                    x=x,
+                    y=y,
+                    size=marker_size,
+                    shape=marker_shape,
+                    angle_deg=angle_deg,
+                )
+                done_text = "Punkt ohne Beschriftung markiert"
+        finally:
+            # Jede Markierungsart muss mit sicher angehobenem Stift enden.
+            robot.z_to_travel()
 
         self.state.status_text = "Connected"
         self._emit_info(done_text)
@@ -433,10 +466,12 @@ class XYZRobotWorker:
             )
 
         self.state.status_text = "Homing Z"
+        self.state.clear_axis_homing("Z")
         self._notify_state_changed()
         self._emit_info("Z-Homing vor Markierung gestartet")
 
         robot.homing_z()
+        self.state.set_axis_homed("Z")
 
         self.state.status_text = "Moving"
         self._notify_state_changed()

@@ -14,7 +14,7 @@
 # Mower II – Projektdokumentation
 
 **Dokumenttyp:** Technische Projektbeschreibung und Betriebsübersicht  
-**Stand:** 04.11.2026<br>
+**Stand:** 05.11.2026<br>
 **Projektstatus:** Entwicklung und Erprobung  
 **Projektverantwortlich:** Andreas Wehner  
 **Organisation:** Institut für Geodäsie  
@@ -24,6 +24,11 @@
 > Diese Dokumentation beschreibt den gegenwärtigen Softwarestand. Stellen mit
 > `[TODO]` sind bewusst als Platzhalter angelegt. Sie sollten vor einer formalen
 > Übergabe, Abnahme oder dauerhaften Inbetriebnahme ergänzt werden.
+>
+> Die verbindliche operative Aufgabenliste für Entwicklung und Praxistests
+> wird getrennt in [`TODO.md`](TODO.md) gepflegt.
+> Reproduzierbare praktische Prüfabläufe und Ergebnisprotokolle werden in
+> [`UEBERPRUEFUNGEN.md`](UEBERPRUEFUNGEN.md) geführt.
 
 ---
 
@@ -253,6 +258,26 @@ und einem Zufallsradius. Jeder Punkt wird vor dem Anfahren gegen den zulässigen
 XY-Arbeitsraum geprüft. Am angefahrenen Roboterpunkt wird eine stabile
 Trackerposition aufgenommen.
 
+Der vollständige Transformationsablauf ist:
+
+1. Optional wird Z neu referenziert und anschließend `Z_TRAVEL` angefahren.
+2. Aus jedem konfigurierten Basispunkt wird innerhalb des Zufallsradius eine
+   erreichbare XY-Zielposition erzeugt.
+3. Der XYZ-Roboter fährt die Zielposition an und verifiziert die tatsächliche
+   X-/Y-Position innerhalb der konfigurierten Toleranz.
+4. Nach der Beruhigungszeit wird mit der zentralen Stable-Point-Routine die
+   Position des oberen Reflektors im LT-System aufgenommen. Verwendet wird der
+   Mittelwert des stabilen Fensters.
+5. Aus den zusammengehörigen Roboter- und Reflektorpositionen wird eine
+   Helmert-3D-Transformation berechnet und anhand von RMS, maximaler
+   Restklaffung und gegebenenfalls Maßstab bewertet.
+6. Der kalibrierte Vektor `marker_to_reflector_robot` wird mit der Rotation der
+   Trafo ins LT-System übertragen. Aus den Reflektorpunkten wird die
+   Reflektorebene bestimmt; durch Verschiebung um den negativen Offset entsteht
+   die Markierebene.
+7. Das Ergebnis bleibt vorläufig, bis **Trafo übernehmen** gewählt wird. Erst
+   dann darf es für Absteckungen verwendet werden.
+
 Standardmäßig werden fünf Punkte verwendet. Sind einzelne Messungen nicht
 verwendbar, kann mit mindestens vier Punkten gerechnet werden. Bei einem
 möglichen Ausreißer werden zulässige Vierpunktkombinationen bewertet und die
@@ -277,6 +302,28 @@ Der Sollpunkt wird aus dem LT-/Projektkoordinatensystem in das lokale
 Roboterkoordinatensystem transformiert. Nur Punkte innerhalb des erreichbaren
 Arbeitsraums werden freigegeben.
 
+Die geometrische Umrechnung und der Absteckablauf erfolgen in diesen Schritten:
+
+1. Für die X-/Y-Koordinate des Projektpunkts wird die zugehörige Z-Koordinate
+   auf der während der Trafo bestimmten Markierebene berechnet.
+2. Durch Addition von `marker_to_reflector_lt` entsteht der erforderliche
+   Reflektor-Sollpunkt im LT-System.
+3. Die inverse Transformation überführt diesen Reflektor-Sollpunkt in die
+   lokale Roboterposition. Vor der Freigabe wird der XY-Arbeitsraum geprüft.
+4. Optional wird Z vor dem Auftrag neu referenziert. Der Roboter fährt auf
+   `Z_TRAVEL` zur Zielposition.
+5. Die Markierungsform wird mit `Z_MARK` für den Kontakt und `Z_CLEAR` zwischen
+   getrennten Linienzügen ausgeführt. Danach fährt der Stift auf `Z_TRAVEL`.
+6. Bei aktiver Kontrollmessung wird `Z_TRAVEL` verifiziert und auf dieser Höhe
+   ausschließlich in XY nochmals exakt die Punktmitte angefahren.
+7. Auf `Z_TRAVEL` wird der obere Reflektor mit der zentralen
+   Stable-Point-Routine gemessen. Vom gemessenen Reflektorpunkt wird
+   `marker_to_reflector_lt` abgezogen; das Ergebnis ist die geschätzte reale
+   Position der gesetzten Markierung.
+8. Diese Position wird mit dem Projektpunkt verglichen und mit dX, dY, dZ,
+   d2D und d3D gespeichert. Bei einem reinen Messfehler bleibt der Punkt als
+   markiert erhalten und der Ablauf fährt mit dem nächsten Punkt fort.
+
 Der Markierablauf verwendet drei Z-Höhen:
 
 | Parameter | Bedeutung |
@@ -294,7 +341,29 @@ von einer Markierung auf die nächste übertragen.
 
 Optional kann nach einer Markierung erneut der Reflektor gemessen werden. Die
 Projektdatei kann dazu Messposition, Abweichungen, Gültigkeit, Warnungen und die
-Anzahl der Messversuche speichern.
+Anzahl der Messversuche speichern. Jeder automatische Messversuch wartet
+höchstens `tracker.capture_timeout_s` auf einen stabilen Trackerwert;
+standardmäßig sind dies 10 Sekunden.
+
+Der Bewegungsablauf der Kontrollmessung ist fest vorgegeben: Die Markierung
+endet auf `Z_TRAVEL`; diese Höhe wird nochmals verifiziert. Anschließend fährt
+der Roboter ausschließlich in XY auf die Punktmitte. Die
+Stable-Point-Aufnahme erfolgt dort direkt auf `Z_TRAVEL`; für die
+Kontrollmessung wird nicht auf `Z_CLEAR` oder `Z_MARK` abgesenkt. Nach
+erfolgreicher Messung oder Timeout bleibt beziehungsweise fährt Z auf
+`Z_TRAVEL`.
+
+Die Kontrollmessung verwendet dieselbe zentrale Stable-Point-Routine wie die
+Transformationspunkte: Nach der konfigurierten Beruhigungszeit werden drei
+neue Werte verlangt, deren größte gegenseitige 3D-Streuung höchstens 0,1 mm
+beträgt. Gespeichert wird der arithmetische Mittelwert des stabilen Fensters.
+Auch der Timeout stammt für beide Abläufe aus `tracker.capture_timeout_s`.
+
+Die Tabelle **Markierbare Punkte** zeigt Markier- und Messstatus getrennt an.
+Der Messstatus unterscheidet zwischen `gemessen`, `gemessen (prüfen)`,
+`nicht gemessen` und `Messung fehlgeschlagen`. Dadurch sind bereits markierte,
+aber noch nicht erfolgreich kontrollgemessene Punkte vor einem erneuten
+Markierauftrag erkennbar.
 
 Nach einem Absteckauftrag zeigt der Dialog für jeden bearbeiteten Punkt an, ob
 er markiert und gemessen, nur markiert oder nicht bearbeitet werden konnte.
@@ -326,6 +395,22 @@ Markierung an der aktuell gelesenen XYZ-Position ausgeführt werden. Form sowie
 optionaler Text und Textgröße sind im Dialog einstellbar. Die Funktion setzt
 eine verbundene und gehomte XYZ-Achse voraus.
 
+Die Markierungsgröße kann für jeden Test frei zwischen 1 und 200 mm eingestellt
+werden. **Als Standard speichern** übernimmt die aktuell gewählte
+Markierungsart, Markierungsgröße und Textgröße in die aktive
+`mower_config.json` und aktualisiert die laufende Config. Der optionale Text
+dient ausschließlich zur einmaligen Sichtprüfung und wird nicht gespeichert.
+Nach jeder Testmarkierung fährt der Worker den Stift auf `Z_TRAVEL`; dies gilt
+zentral für alle Markierungsarten und auch dann, wenn die eigentliche
+Markiergeometrie mit einem Fehler abbricht.
+
+Nach einer Absteckung zeigt der Dialog eine kompakte Abschlussmeldung. Bei
+vollständig erfolgreichen Kontrollmessungen werden die Punktnamen gemeinsam
+als „abgesteckt und gemessen“ bestätigt. Gemischte Ergebnisse bleiben je Punkt
+sichtbar, damit Messfehler oder übersprungene Punkte nicht als Erfolg gemeldet
+werden. Der einzige Dialogbutton **OK** ist vorausgewählt und kann mit Enter
+bestätigt werden.
+
 ### 6.6 Marker-/Reflektoroffset-Kalibrierung
 
 Die Kalibrierung bestimmt den geometrischen Vektor zwischen Stiftspitze und
@@ -333,6 +418,32 @@ Reflektor. Der Roboter zeichnet feste Kalibrierpunkte und der Lasertracker
 misst den oberen Reflektor. Danach werden die realen Markierungen manuell mit
 dem Reflektor gemessen. Aus beiden Messreihen wird
 `marker_to_reflector_robot` berechnet.
+
+Der Kalibrierablauf ist:
+
+1. XYZ muss verbunden und vollständig referenziert sein; der Trackerempfang
+   muss laufen.
+2. Der Roboter fährt fünf fest definierte Kalibrierpositionen im lokalen
+   Koordinatensystem an.
+3. An jeder Position zeichnet er eine beschriftete Markierung mit der doppelten
+   Standard-Markierungsgröße. Die Markierbewegung verwendet `Z_MARK`,
+   `Z_CLEAR` und endet auf `Z_TRAVEL`.
+4. Danach fährt der Roboter nochmals auf die definierte lokale
+   Kalibrierposition und der obere Reflektor wird per Stable Point im LT-System
+   gemessen. So entsteht je Punkt das Paar `robot_marker`/`reflector_lt`.
+5. Nach allen fünf Punkten fährt der Roboter auf eine sichere Parkposition,
+   damit der Wagen aus dem Messbereich bewegt werden kann.
+6. Die real gezeichneten Bodenmarkierungen werden nacheinander manuell mit
+   CCR/Nest gemessen. Vom gemessenen CCR-Zentrum wird der konfigurierte
+   CCR-Radius in LT-Z abgezogen; daraus entsteht `marker_lt`.
+7. Aus `robot_marker` und `reflector_lt` wird zunächst eine Helmert-3D-Trafo
+   bestimmt. Für jeden Punkt wird anschließend
+   `reflector_lt - marker_lt` nur mit Rotation und Maßstab zurück ins
+   Robotersystem transformiert; eine Translation wird bei diesem Vektor nicht
+   angewendet.
+8. Mittelwert, Standardabweichungen, RMS und maximale Abweichung der
+   Einzeloffsets ergeben den neuen `marker_to_reflector_robot`.
+9. Erst **Kalibrierung übernehmen** speichert den neuen Vektor in der Config.
 
 Kalibriermarkierungen werden bewusst mit der doppelten Standard-Markierungsgröße
 gezeichnet, damit sie bei der manuellen Messung besser erkennbar sind. Eine
@@ -365,11 +476,20 @@ Deaktivieren wird ein Geschwindigkeitskommando von 0 gesendet.
 
 ### 6.9 Manuelle XYZ- und Drehmotorbedienung
 
-Über **XYZ → Manuelle Steuerung** können relative X-, Y- und Z-Bewegungen
-sowie absolute Zielpositionen angefahren werden. Das Richtungskreuz entspricht
-der Bedienansicht: X+ liegt oben, X− unten, Y+ links und Y− rechts. Die aktuelle
-Position wird innerhalb des Dialogs angezeigt und kann dort aktualisiert
-werden; ein separater Menüpunkt zum Positionslesen ist nicht vorgesehen.
+Über **XYZ → XYZ bedienen...** können Verbindung, Homing und manuelle Bewegung
+gemeinsam bedient werden. Der Dialog darf auch im getrennten Zustand geöffnet
+werden und bietet dann das Verbinden über die serielle Portauswahl an. Neben
+dem vollständigen Homing können X, Y und Z einzeln referenziert werden. Der
+Referenzstatus wird für jede Achse angezeigt; normale Fahrbefehle werden erst
+freigegeben, wenn alle drei Achsen erfolgreich referenziert sind. Während ein
+Auftrag läuft, sind konkurrierende Verbindungs-, Homing- und Fahrbefehle
+gesperrt.
+
+Relative X-, Y- und Z-Bewegungen sowie absolute Zielpositionen bleiben im
+selben Dialog verfügbar. Das Richtungskreuz entspricht der Bedienansicht: X+
+liegt oben, X− unten, Y+ links und Y− rechts. Die aktuelle Position wird dort
+angezeigt und kann aktualisiert werden; ein separater Menüpunkt zum
+Positionslesen ist nicht vorgesehen.
 
 Das Menü **Drehmotor** enthält die regelmäßig benötigten Funktionen zum
 Verbinden, Trennen, Anzeigen des Status und Öffnen der GYEMS-Diagnose. Die
@@ -385,14 +505,46 @@ Die Trackerdaten werden per UDP empfangen. Der lokale Empfangsport steht in
 `tracker.udp_port`. Für eine Punktaufnahme wird höchstens
 `tracker.capture_timeout_s` auf geeignete Daten gewartet.
 
+#### Definition eines stabilen Trackerpunkts
+
 Eine Aufnahme gilt erst dann als stabil, wenn mindestens
 `tracker.stable_required_count` neue Messwerte vorliegen, diese gemeinsam
-mindestens `tracker.stable_min_duration_s` abdecken und der größte räumliche
-Abstand zwischen zwei Werten höchstens `tracker.stable_threshold_mm` beträgt.
-Standardmäßig sind das fünf Werte über mindestens eine Sekunde bei maximal
-0,1 mm Streuung. Die Transformationsfahrt beginnt erst nach einer solchen
-Aufnahme mit dem nächsten Punkt. Der Empfangs- und der Transformations-Thread
-greifen synchronisiert auf die Messhistorie zu.
+gegebenenfalls mindestens `tracker.stable_min_duration_s` abdecken und der
+größte räumliche Abstand zwischen zwei Werten höchstens
+`tracker.stable_threshold_mm` beträgt. Für die Transformation werden nach dem
+Erreichen der XYZ-Position zunächst `tracker.capture_settle_time_s` Sekunden
+verworfen. Standardmäßig folgen danach drei neue Werte ohne zusätzliche
+Mindestdauer bei maximal 0,1 mm gegenseitiger 3D-Streuung. Als Trafo-Punkt wird
+der Mittelwert dieses Fensters übernommen. Anzahl, Zeitspanne und maximale
+Streuung werden protokolliert. Erst danach beginnt die Fahrt zum nächsten
+Punkt. Der Empfangs- und der Transformations-Thread greifen synchronisiert auf
+die Messhistorie zu.
+
+Der aktuelle Standard ist verbindlich wie folgt definiert:
+
+| Schritt/Kriterium | Standard | Bedeutung |
+| --- | ---: | --- |
+| XYZ-Ziel erreicht | nicht beschäftigt und ±0,05 mm in X/Y | Vorher beginnt keine Trackeraufnahme |
+| Beruhigungszeit | 0,5 s | Alle in dieser Zeit eintreffenden Werte werden verworfen |
+| Neue Werte im Fenster | 3 | Nur nach Beginn der Aufnahme empfangene UDP-Werte zählen |
+| Maximale Streuung | 0,1 mm | Größter 3D-Abstand zwischen zwei beliebigen Fensterwerten |
+| Zusätzliche Mindestdauer | 0,0 s | Drei geeignete Werte genügen unabhängig von ihrer Zeitspanne |
+| Übernommener Wert | arithmetischer Mittelwert | X, Y und Z werden aus allen Fensterwerten gemittelt |
+| Aufnahme-Timeout | 10,0 s | Danach gilt die jeweilige Punktaufnahme als fehlgeschlagen |
+
+Das Trafo-Log dokumentiert für jeden übernommenen Punkt die Anzahl der Werte,
+die Zeitspanne des Fensters und dessen maximale 3D-Streuung. Wiederholt
+gesendete UDP-Telegramme gelten technisch als neue Werte; die vorgeschaltete
+Beruhigungszeit reduziert deshalb das Risiko, unmittelbar nach einer Fahrt
+noch ein altes Fenster zu übernehmen. Sie kann wiederholt gesendete, inhaltlich
+eingefrorene Koordinaten jedoch nicht sicher erkennen.
+
+> **Pflegehinweis:** Änderungen an der Stable-Point-Definition müssen immer
+> gemeinsam in `config/mower_config.py`, `config/mower_config.example.json`,
+> den zugehörigen Tests und diesem Abschnitt dokumentiert werden. Die aktive
+> Laufzeitkonfiguration kann abweichen und ist vor einer Messung zu prüfen.
+
+#### UDP-Formate und Rohdatentest
 
 Über **Tracker → UDP-Rohdatentest...** kann der unveränderte Inhalt jedes vom
 Hauptempfänger gelesenen UDP-Datagramms angezeigt werden. Das Fenster hängt
@@ -504,7 +656,7 @@ Punkt-ID  X  Y  Z  Markierungsart  "optionaler Markierungstext"
 | 2 | X | Ja | X-Koordinate in Millimetern |
 | 3 | Y | Ja | Y-Koordinate in Millimetern |
 | 4 | Z | Ja | Z-Koordinate in Millimetern |
-| 5 | Markierungsart | Nein* | Numerischer Markierungscode von `1` bis `4` |
+| 5 | Markierungsart | Nein* | Numerischer Markierungscode von `1` bis `8` |
 | 6 | Markierungstext | Nein | Frei wählbarer Text in doppelten Anführungszeichen |
 
 \* Im empfohlenen Standardformat wird die Markierungsart immer angegeben.
@@ -563,6 +715,21 @@ Die Kennziffer wird in `App/stakeout_point.py` auf die in
 | `2` | `cross` | Diagonales Kreuz bzw. X |
 | `3` | `circle_point` | Kreis mit Mittelpunkt |
 | `4` | `plus_circle` | Pluszeichen mit umschließendem Kreis |
+| `5` | `plus_double_circle` | Pluszeichen mit zwei konzentrischen Kreisen |
+| `6` | `plus_open_point` | Unterbrochenes Plus mit freier Mitte und Mittelpunkt |
+| `7` | `cross_open_point` | Unterbrochenes X mit freier Mitte und Mittelpunkt |
+| `8` | `square_point` | Quadrat mit Mittelpunkt |
+
+Die Grundgeometrien und Kreisradien werden zentral in
+`XYZ_Robot/marker_shapes.py` gepflegt. Ein einzelner Geometriepunkt wird als
+echter Punkt ausgeführt: Der Stift wird an dieser Position abgesenkt und ohne
+eine XY-Bewegung wieder angehoben. Bei `circle_point` ersetzt dieser Punkt den
+früher verwendeten kurzen Mittelstrich. Der Doppelkreis verwendet Radien von
+30 % und 40 % der konfigurierten Markergröße. Beim unterbrochenen Plus beginnt
+jeder Arm 8 % der Markergröße vom Mittelpunkt entfernt.
+Das unterbrochene X verwendet denselben Abstand entlang seiner Diagonalen.
+Das Quadrat wird als geschlossener Linienzug mit einem einzelnen Mittelpunkt
+ausgeführt.
 
 #### Freier Import
 
@@ -694,11 +861,11 @@ Verbindungen erst nach dem Trennen und erneuten Verbinden wirksam.
 |  | `home_z_before_transformation` | Z vor jeder Transformation homen |
 |  | `home_z_before_each_marking` | Z vor jeder Markierung homen |
 | `tracker` | `udp_port` | Lokaler UDP-Port |
-|  | `capture_timeout_s` | Maximale Wartezeit auf eine stabile Aufnahme |
+|  | `capture_timeout_s` | Globaler Timeout jeder Stable-Point-Aufnahme; Standard 10 s |
+|  | `capture_settle_time_s` | Verwerfungs-/Beruhigungszeit vor einer Stable-Point-Aufnahme |
 |  | `stable_threshold_mm` | Maximale räumliche Streuung eines stabilen Fensters |
 |  | `stable_required_count` | Mindestanzahl neuer Werte pro Aufnahme |
 |  | `stable_min_duration_s` | Mindestdauer des stabilen Messfensters |
-|  | `capture_timeout_s` | Timeout einer Punktaufnahme |
 |  | `ccr_radius_mm` | Radius des verwendeten Reflektors |
 | `murata` | `port`, `baudrate` | Serielle Verbindung |
 |  | `default_drift_seconds` | Dauer der Driftbestimmung |
@@ -709,7 +876,7 @@ Verbindungen erst nach dem Trennen und erneuten Verbinden wirksam.
 |  | `deadband_deg` | Totband gegen Pendeln |
 |  | `command_interval_ms` | Mindestabstand der Motorbefehle |
 |  | `direction_sign` | Drehrichtung der Mechanik |
-| `marker` | `shape`, `size_mm`, `angle_deg`, `label_mode` | Form, Geometrie und zuletzt verwendete Beschriftungsart |
+| `marker` | `shape`, `size_mm`, `text_height_mm`, `angle_deg`, `label_mode` | Form, Marker- und Textgröße, Geometrie und zuletzt verwendete Beschriftungsart |
 |  | `align_to_tracker_axes` | Markierung am LT-System ausrichten |
 |  | `measure_after_marking` | Automatische Nachmessung |
 |  | `z_mark_mm`, `z_clear_mm`, `z_travel_mm` | Markier- und Sicherheitshöhen |
@@ -979,7 +1146,11 @@ Nicht ins Repository gehören insbesondere:
 > **TODO – Releaseprozess:** Versionsschema, Changelog, Freigabetest,
 > Ablageort freigegebener EXE-Versionen und Rückfallstrategie festlegen.
 
-## 16. Bekannte Einschränkungen und offene Punkte
+## 16. Bekannte Einschränkungen
+
+Operative Entwicklungsaufgaben und anstehende Praxistests werden ausschließlich
+in [`TODO.md`](TODO.md) gepflegt. Die nachfolgenden Punkte beschreiben bekannte
+Rahmenbedingungen des aktuellen Systems.
 
 - **Hardwareabhängigkeit:** COM-Ports können sich zwischen Rechnern ändern.
 - **Arduino DFU auf Laptops:** Die USB-Erkennung des Nano ESP32 war auf einzelnen
@@ -1005,7 +1176,7 @@ wichtig:
 - [ ] Mechanische Zeichnungen und Achsdefinitionen
 - [ ] SpatialAnalyzer Measurement Plan und UDP-Format
 - [x] Verbindliches Punktdateiformat mit Beispielen
-- [x] Markierungscode-Tabelle 1 bis 4
+- [x] Markierungscode-Tabelle 1 bis 8
 - [ ] Kalibrier- und Prüfanweisungen
 - [ ] Gefährdungsbeurteilung und Not-Halt-Konzept
 - [ ] Wartungsintervalle für Mechanik, Stift und Reflektor

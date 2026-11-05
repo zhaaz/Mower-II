@@ -38,7 +38,7 @@ class FlexibleImportSettings:
         if self.id_start < 0:
             raise ValueError("Die erste laufende Nummer darf nicht negativ sein.")
         if self.fixed_marker_code not in MARKER_CODE_TO_SHAPE:
-            raise ValueError("Die Markierung muss zwischen 1 und 4 liegen.")
+            raise ValueError("Die Markierung muss zwischen 1 und 8 liegen.")
 
         required = {"X": self.x_column, "Y": self.y_column, "Z": self.z_column}
         if any(value < 0 for value in required.values()):
@@ -150,7 +150,7 @@ def load_points_flexible(
                 ) from exc
         if marker_code not in MARKER_CODE_TO_SHAPE:
             raise ValueError(
-                f"Zeile {physical_line}: Unbekannte Markierung {marker_code}; erlaubt sind 1 bis 4."
+                f"Zeile {physical_line}: Unbekannte Markierung {marker_code}; erlaubt sind 1 bis 8."
             )
 
         remark = (

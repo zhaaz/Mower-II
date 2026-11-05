@@ -7,6 +7,32 @@ from Lasertracker.lasertracker_state import LasertrackerState, TrackerMeasuremen
 
 
 class TrackerUdpTests(unittest.TestCase):
+    def test_default_window_accepts_three_close_values(self) -> None:
+        state = LasertrackerState()
+
+        for timestamp, x in ((0.0, 1.00), (0.1, 1.04), (0.2, 1.08)):
+            state.update_measurement(
+                TrackerMeasurement(timestamp=timestamp, x=x, y=2.0, z=3.0)
+            )
+
+        self.assertTrue(state.stable)
+
+    def test_stable_window_is_averaged(self) -> None:
+        points = [
+            TrackerMeasurement(timestamp=1.0, x=1.00, y=2.00, z=3.00),
+            TrackerMeasurement(timestamp=1.1, x=1.03, y=2.03, z=3.03),
+            TrackerMeasurement(timestamp=1.2, x=1.06, y=2.06, z=3.06),
+        ]
+
+        measurement = LasertrackerReceiver.average_measurements(points)
+
+        self.assertAlmostEqual(measurement.x, 1.03)
+        self.assertAlmostEqual(measurement.y, 2.03)
+        self.assertAlmostEqual(measurement.z, 3.03)
+        self.assertEqual(measurement.sample_count, 3)
+        self.assertAlmostEqual(measurement.window_duration_s, 0.2)
+        self.assertGreater(measurement.max_spread_mm, 0.0)
+
     def test_stability_requires_count_and_minimum_duration(self) -> None:
         state = LasertrackerState(
             stable_threshold_mm=0.1,

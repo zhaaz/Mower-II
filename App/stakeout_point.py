@@ -10,6 +10,10 @@ MARKER_CODE_TO_SHAPE: dict[int, str] = {
     2: "cross",
     3: "circle_point",
     4: "plus_circle",
+    5: "plus_double_circle",
+    6: "plus_open_point",
+    7: "cross_open_point",
+    8: "square_point",
 }
 
 DEFAULT_MARKER_CODE = 1
@@ -27,6 +31,10 @@ class StakeoutPoint:
             2 = cross
             3 = circle_point
             4 = plus_circle
+            5 = plus_double_circle
+            6 = plus_open_point
+            7 = cross_open_point
+            8 = square_point
         Wenn keine Kennziffer vorhanden ist, wird 1 / plus verwendet.
 
     remark:
@@ -94,6 +102,10 @@ def parse_point_line(line: str, line_number: int) -> StakeoutPoint | None:
         2 = cross
         3 = circle_point
         4 = plus_circle
+        5 = plus_double_circle
+        6 = plus_open_point
+        7 = cross_open_point
+        8 = square_point
 
     Hinweise:
         - Header- und Kommentarzeilen mit // oder # werden ignoriert.
@@ -171,7 +183,9 @@ def parse_point_line(line: str, line_number: int) -> StakeoutPoint | None:
     if marker_code not in MARKER_CODE_TO_SHAPE:
         raise ValueError(
             f"Zeile {line_number}: unbekannte Marker-Kennziffer {marker_code}. "
-            "Erlaubt sind aktuell 1=plus, 2=cross, 3=circle_point, 4=plus_circle."
+            "Erlaubt sind aktuell 1=plus, 2=cross, 3=circle_point, "
+            "4=plus_circle, 5=plus_double_circle, 6=plus_open_point, "
+            "7=cross_open_point, 8=square_point."
         )
 
     remark = remark_from_quotes

@@ -56,12 +56,36 @@ AUTO_MEASURE_MAX_ATTEMPTS = 2
 class MarkingOutcome:
     point_name: str
     message: str
+    status: str = "other"
 
 
 def format_marking_summary(outcomes: list[MarkingOutcome]) -> str:
-    return "Absteckung abgeschlossen:\n\n" + "\n".join(
-        outcome.message for outcome in outcomes
-    )
+    if not outcomes:
+        return ""
+
+    if all(outcome.status == "measured" for outcome in outcomes):
+        names = ", ".join(outcome.point_name for outcome in outcomes)
+        if len(outcomes) == 1:
+            return f"Punkt {names} wurde abgesteckt und gemessen."
+        return f"Punkte {names} wurden abgesteckt und gemessen."
+
+    return "\n".join(outcome.message for outcome in outcomes)
+
+
+def measurement_status_text(point: Any) -> str:
+    """Liefert einen von der physischen Markierung getrennten Messstatus."""
+    marking_state = str(getattr(point, "marking_state", "") or "")
+    if marking_state == "marked_measurement_failed":
+        return "Messung fehlgeschlagen"
+
+    if bool(getattr(point, "measured_after_marking", False)):
+        if getattr(point, "measurement_valid", None) is False:
+            return "gemessen (prüfen)"
+        return "gemessen"
+
+    if bool(getattr(point, "marked", False)):
+        return "nicht gemessen"
+    return "-"
 
 
 def show_point_marking_dialog(
@@ -158,11 +182,11 @@ class PointMarkingDialog:
 
         self.window = tk.Toplevel(parent)
         self.window.title("Punkte markieren")
-        self.window.minsize(720, 580)
+        self.window.minsize(900, 580)
         self.window.transient(parent)
         self.window.grab_set()
 
-        _center_window(parent, self.window, 900, 640)
+        _center_window(parent, self.window, 1040, 640)
 
         self._configure_styles()
         self._build_ui()
@@ -262,7 +286,7 @@ class PointMarkingDialog:
         table_frame.grid_rowconfigure(0, weight=1)
         table_frame.grid_columnconfigure(0, weight=1)
 
-        columns = ("selected", "name", "status", "marker", "remark")
+        columns = ("selected", "name", "status", "measurement", "marker", "remark")
         self.tree = ttk.Treeview(
             table_frame,
             columns=columns,
@@ -274,13 +298,15 @@ class PointMarkingDialog:
         self.tree.heading("selected", text="Auswahl")
         self.tree.heading("name", text="Punktname")
         self.tree.heading("status", text="Status")
+        self.tree.heading("measurement", text="Messstatus")
         self.tree.heading("marker", text="Markierung")
         self.tree.heading("remark", text="Bemerkung")
         self.tree.column("selected", width=90, stretch=False, anchor="center")
-        self.tree.column("name", width=210, stretch=True, anchor="w")
+        self.tree.column("name", width=170, stretch=True, anchor="w")
         self.tree.column("status", width=120, stretch=False, anchor="w")
+        self.tree.column("measurement", width=170, stretch=False, anchor="w")
         self.tree.column("marker", width=130, stretch=False, anchor="w")
-        self.tree.column("remark", width=220, stretch=True, anchor="w")
+        self.tree.column("remark", width=180, stretch=True, anchor="w")
         self.tree.grid(row=0, column=0, sticky="nsew")
         self.tree.bind("<ButtonRelease-1>", self.on_table_click)
         self.tree.bind("<space>", self.on_space_toggle)
@@ -366,6 +392,7 @@ class PointMarkingDialog:
                     SELECTED if is_selected else NOT_SELECTED,
                     result.name,
                     result.status_text,
+                    measurement_status_text(result.point),
                     self.marker_text_for_point(result.point),
                     self.remark_for_point(result.point),
                 ),
@@ -438,6 +465,7 @@ class PointMarkingDialog:
                 flag,
                 result.name,
                 result.status_text,
+                measurement_status_text(result.point),
                 self.marker_text_for_point(result.point),
                 self.remark_for_point(result.point),
             ),
@@ -551,7 +579,8 @@ class PointMarkingDialog:
                 outcomes.append(
                     MarkingOutcome(
                         result.name,
-                        f"{result.name}: nur Punkt markiert",
+                        f"{result.name}: nur Punkt abgesteckt",
+                        "marked_only",
                     )
                 )
                 self.gui_queue.put(("points_changed", None))
@@ -686,7 +715,8 @@ class PointMarkingDialog:
                     outcomes.append(
                         MarkingOutcome(
                             result.name,
-                            f"{result.name}: nicht markiert – nicht mehr erreichbar",
+                            f"{result.name}: nicht abgesteckt – nicht mehr erreichbar",
+                            "skipped",
                         )
                     )
                     continue
@@ -715,6 +745,7 @@ class PointMarkingDialog:
                         label=label_text,
                         marker_size=CONFIG.marker.size_mm,
                         marker_shape=self.marker_shape_for_point(result.point),
+                        text_height=float(getattr(CONFIG.marker, "text_height_mm", 8.0)),
                         angle_deg=marker_angle_deg,
                         z_mark_mm=z_mark_mm,
                         z_clear_mm=z_clear_mm,
@@ -764,7 +795,8 @@ class PointMarkingDialog:
                     outcomes.append(
                         MarkingOutcome(
                             result.name,
-                            f"{result.name}: markiert, Messung nicht möglich",
+                            f"{result.name}: abgesteckt, Messung nicht möglich",
+                            "measurement_failed",
                         )
                     )
                     self.gui_queue.put(("points_changed", None))
@@ -777,12 +809,17 @@ class PointMarkingDialog:
                     outcomes.append(
                         MarkingOutcome(
                             result.name,
-                            f"{result.name}: markiert und gemessen",
+                            f"{result.name}: abgesteckt und gemessen",
+                            "measured",
                         )
                     )
                 else:
                     outcomes.append(
-                        MarkingOutcome(result.name, f"{result.name}: markiert"),
+                        MarkingOutcome(
+                            result.name,
+                            f"{result.name}: abgesteckt",
+                            "marked",
+                        ),
                     )
                 self.gui_queue.put(("points_changed", None))
 
@@ -790,7 +827,13 @@ class PointMarkingDialog:
 
         except InterruptedError:
             self.log("Markierung abgebrochen.")
-            outcomes.append(MarkingOutcome("", "Absteckung durch Bedienperson abgebrochen"))
+            outcomes.append(
+                MarkingOutcome(
+                    "",
+                    "Absteckung durch Bedienperson abgebrochen",
+                    "aborted",
+                )
+            )
         except Exception as exc:
             self.log(f"FEHLER: {exc}")
             self.gui_queue.put(("error", str(exc)))
@@ -846,31 +889,47 @@ class PointMarkingDialog:
         self._marker_to_reflector_lt_vector()
 
     def move_to_measurement_position(self, *, x: float, y: float, name: str) -> float:
-        """Fährt vor der automatischen Messung auf Punktmitte, ohne den Stift erneut abzusenken.
+        """Fährt auf Z_TRAVEL zur Punktmitte und misst ohne Z-Absenkung.
 
-        Z_CLEAR dient hier nur als sichere Stift-Abhebehöhe. Die Reflektor-Messrechnung
-        verwendet ausschließlich den kalibrierten marker_to_reflector-Vektor;
-        Z_MARK/Z_CLEAR/Z_TRAVEL dürfen die Reflektorhöhe rechnerisch nicht beeinflussen.
+        Nach der Markierung wird Z_TRAVEL explizit bestätigt, dann ausschließlich
+        XY auf die Punktmitte gefahren. Die Stable-Point-Aufnahme erfolgt auf
+        Z_TRAVEL; die Reflektor-Messrechnung verwendet anschließend den
+        kalibrierten marker_to_reflector-Vektor.
         """
 
-        z_mark_mm, z_clear_mm, _z_travel_mm = self._validated_marker_z_heights()
-        z_measure_mm = z_clear_mm
-        feedrate = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
+        _z_mark_mm, _z_clear_mm, z_travel_mm = self._validated_marker_z_heights()
+        z_measure_mm = z_travel_mm
+        feedrate_xy = float(getattr(CONFIG.xyz, "default_feedrate", 3000.0))
+        feedrate_z = float(getattr(CONFIG.xyz, "feedrate_z", 900.0))
         tolerance_mm = float(getattr(CONFIG.xyz, "tolerance_mm", 0.05))
 
         self.log(
-            f"{name}: fahre für Kontrollmessung auf Punktmitte "
-            f"X={x:.3f}, Y={y:.3f}, Z_CLEAR={z_measure_mm:.3f} mm "
-            f"(ohne erneutes Absenken auf Z_MARK={z_mark_mm:.3f} mm)."
+            f"{name}: Kontrollmessung vorbereiten – bestätige zuerst "
+            f"Z_TRAVEL={z_travel_mm:.3f} mm."
+        )
+        self.send_robot_command(
+            "move_absolute_verified",
+            timeout_s=120.0,
+            z=z_travel_mm,
+            feedrate=feedrate_z,
+            tolerance_mm=tolerance_mm,
+        )
+
+        self.log(
+            f"{name}: fahre auf Z_TRAVEL zur Punktmitte "
+            f"X={x:.3f}, Y={y:.3f}."
         )
         self.send_robot_command(
             "move_absolute_verified",
             timeout_s=180.0,
             x=x,
             y=y,
-            z=z_measure_mm,
-            feedrate=feedrate,
+            feedrate=feedrate_xy,
             tolerance_mm=tolerance_mm,
+        )
+        self.log(
+            f"{name}: Punktmitte auf Z_TRAVEL erreicht; "
+            "Stable-Point-Kontrollmessung beginnt ohne Z-Absenkung."
         )
         return z_measure_mm
 
@@ -884,7 +943,10 @@ class PointMarkingDialog:
                 z=z_travel,
                 feedrate=feedrate,
             )
-            self.log(f"{name}: Kontrollmessung abgeschlossen, fahre Z_TRAVEL={z_travel:.3f} mm an.")
+            self.log(
+                f"{name}: Kontrollmessposition wird verlassen; "
+                f"Z_TRAVEL={z_travel:.3f} mm ist angefahren."
+            )
         except Exception as exc:
             self.log(f"{name}: Z_TRAVEL nach Kontrollmessung konnte nicht angefahren werden: {exc}")
 
@@ -899,7 +961,8 @@ class PointMarkingDialog:
             self.check_abort()
             self.log(
                 f"{name}: automatische Kontrollmessung des oberen Reflektors "
-                f"(Versuch {attempt}/{max_attempts})..."
+                f"(Versuch {attempt}/{max_attempts}, max. "
+                f"{float(getattr(CONFIG.tracker, 'capture_timeout_s', 10.0)):.1f} s)..."
             )
 
             result = self._capture_mark_measurement(point)
@@ -969,9 +1032,18 @@ class PointMarkingDialog:
         )
 
     def _capture_mark_measurement(self, point: Any) -> dict[str, Any]:
+        timeout_s = float(getattr(CONFIG.tracker, "capture_timeout_s", 10.0))
+        settle_time_s = float(getattr(CONFIG.tracker, "capture_settle_time_s", 0.5))
         measurement = self.tracker_receiver.capture_stable_point(
-            timeout_s=float(getattr(CONFIG.tracker, "capture_timeout_s", 30.0)),
-            min_age_after_start_s=0.1,
+            timeout_s=timeout_s,
+            min_age_after_start_s=settle_time_s,
+        )
+        self.log(
+            "Kontrollmessung: stabiler Trackerpunkt als Mittelwert übernommen | "
+            f"Fenster={int(getattr(measurement, 'sample_count', 1))} Werte / "
+            f"{float(getattr(measurement, 'window_duration_s', 0.0)):.2f} s / "
+            f"max. Streuung={float(getattr(measurement, 'max_spread_mm', 0.0)):.3f} mm | "
+            f"Beruhigungszeit={settle_time_s:.1f} s"
         )
         reflector_lt = (float(measurement.x), float(measurement.y), float(measurement.z))
         marker_to_reflector_lt = self._marker_to_reflector_lt_vector()
@@ -1345,6 +1417,7 @@ class PointMarkingDialog:
             "Absteckung abgeschlossen",
             format_marking_summary(outcomes),
             parent=self.window,
+            default=messagebox.OK,
         )
 
     def ask_preview_action(self, result: PointReachability) -> str:
@@ -1452,6 +1525,7 @@ class PointMarkingDialog:
                     SELECTED if is_selected else NOT_SELECTED,
                     result.name,
                     result.status_text,
+                    measurement_status_text(result.point),
                     self.marker_text_for_point(result.point),
                     self.remark_for_point(result.point),
                 ),

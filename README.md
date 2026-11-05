@@ -8,6 +8,9 @@ Bodenmarkierung.
 Die zentrale und fortlaufend gepflegte Projektdokumentation befindet sich in
 [`docs/PROJEKTBESCHREIBUNG.md`](docs/PROJEKTBESCHREIBUNG.md). Dort stehen auch
 Hinweise zu Architektur, Konfiguration, Tests, Betrieb und EXE-Erstellung.
+Die aktuelle operative Aufgabenliste steht in [`docs/TODO.md`](docs/TODO.md).
+Praktische Prüfabläufe und Ergebnisprotokolle stehen in
+[`docs/UEBERPRUEFUNGEN.md`](docs/UEBERPRUEFUNGEN.md).
 
 Start im Entwicklungsbetrieb:
 

@@ -26,8 +26,8 @@ class LasertrackerReceiver:
             buffer_size: int = 8192,
             stale_threshold_seconds: float = 3.0,
             stable_threshold_mm: float = 0.1,
-            stable_required_count: int = 5,
-            stable_min_duration_s: float = 1.0,
+            stable_required_count: int = 3,
+            stable_min_duration_s: float = 0.0,
             on_state_changed: Callable[[LasertrackerState], None] | None = None,
             on_log: Callable[[str], None] | None = None,
             on_error: Callable[[str], None] | None = None,
@@ -249,8 +249,9 @@ class LasertrackerReceiver:
         """
 
         start_time = time.time()
+        start_monotonic = time.monotonic()
 
-        while time.time() - start_time < timeout_s:
+        while time.monotonic() - start_monotonic < timeout_s:
             with self._state_lock:
                 self.state.update_age(time.time())
                 stale = self.state.stale
@@ -266,16 +267,72 @@ class LasertrackerReceiver:
                 continue
 
             if points_to_check and self.state.points_are_stable(points_to_check):
-                duration_s = points_to_check[-1].timestamp - points_to_check[0].timestamp
+                max_spread_mm = self.state.max_pairwise_distance(points_to_check)
+                averaged = self.average_measurements(points_to_check, max_spread_mm)
                 self._log(
                     "Stabiler Trackerpunkt bestätigt: "
-                    f"{len(points_to_check)} Werte über {duration_s:.2f} s"
+                    f"{averaged.sample_count} Werte über "
+                    f"{averaged.window_duration_s:.2f} s, "
+                    f"max. Streuung {max_spread_mm:.3f} mm; Mittelwert übernommen"
                 )
-                return points_to_check[-1]
+                return averaged
 
             time.sleep(0.05)
 
-        raise TimeoutError("Timeout: Kein neuer stabiler Lasertracker-Messpunkt.")
+        with self._state_lock:
+            self.state.update_age(time.time())
+            points_after_settle = [
+                measurement
+                for measurement in self.state.recent_measurements
+                if measurement.timestamp >= start_time + min_age_after_start_s
+            ]
+            diagnostic_window = self.state.stability_window(points_after_settle)
+            stale = self.state.stale
+
+        if stale or not points_after_settle:
+            detail = "keine aktuellen Trackerwerte empfangen"
+        elif len(points_after_settle) < self.state.stable_required_count:
+            detail = (
+                f"nur {len(points_after_settle)}/"
+                f"{self.state.stable_required_count} neue Werte empfangen"
+            )
+        else:
+            points_for_spread = diagnostic_window or points_after_settle[-self.state.stable_required_count:]
+            spread_mm = self.state.max_pairwise_distance(points_for_spread)
+            detail = (
+                f"{len(points_after_settle)} neue Werte, letzte maximale "
+                f"3D-Streuung {spread_mm:.3f} mm > "
+                f"{self.state.stable_threshold_mm:.3f} mm"
+            )
+
+        raise TimeoutError(
+            f"Timeout nach {float(timeout_s):.1f} s: "
+            f"Kein stabiler Lasertracker-Messpunkt ({detail})."
+        )
+
+    @staticmethod
+    def average_measurements(
+            points: list[TrackerMeasurement],
+            max_spread_mm: float | None = None,
+    ) -> TrackerMeasurement:
+        """Bildet den für die Punktaufnahme verwendeten Fenstermittelwert."""
+        if not points:
+            raise ValueError("Ein leeres Trackerfenster kann nicht gemittelt werden.")
+
+        count = len(points)
+        if max_spread_mm is None:
+            max_spread_mm = LasertrackerState.max_pairwise_distance(points)
+        return TrackerMeasurement(
+            timestamp=points[-1].timestamp,
+            x=math.fsum(point.x for point in points) / count,
+            y=math.fsum(point.y for point in points) / count,
+            z=math.fsum(point.z for point in points) / count,
+            unit=points[-1].unit,
+            raw=points[-1].raw,
+            sample_count=count,
+            window_duration_s=points[-1].timestamp - points[0].timestamp,
+            max_spread_mm=float(max_spread_mm),
+        )
 
     # --------------------------------------------------
     # Callbacks

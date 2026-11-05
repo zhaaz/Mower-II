@@ -17,10 +17,11 @@
     },
     "tracker": {
         "udp_port": 10000,
-        "capture_timeout_s": 30.0,
+        "capture_timeout_s": 10.0,
+        "capture_settle_time_s": 0.5,
         "stable_threshold_mm": 0.1,
-        "stable_required_count": 5,
-        "stable_min_duration_s": 1.0,
+        "stable_required_count": 3,
+        "stable_min_duration_s": 0.0,
         "ccr_radius_mm": 19.05
     },
     "murata": {
@@ -44,6 +45,7 @@
     "marker": {
         "shape": "plus",
         "size_mm": 40.0,
+        "text_height_mm": 8.0,
         "angle_deg": 0.0,
         "label_mode": "Punktnummer",
         "align_to_tracker_axes": true,

@@ -7,7 +7,7 @@ import re
 
 from typing import Optional
 from XYZ_Robot.stroke_font import STROKE_FONT
-from XYZ_Robot.marker_shapes import MARKER_SHAPES
+from XYZ_Robot.marker_shapes import MARKER_CIRCLE_RADII, MARKER_SHAPES
 
 try:
     from config.mower_config import CONFIG
@@ -45,6 +45,7 @@ class XYZRobot:
         self.timeout = timeout
         self._serial: Optional[serial.Serial] = None
         self._is_homed = False
+        self._homed_axes: set[str] = set()
         self._z_mark_override_mm: float | None = None
         self._z_clear_override_mm: float | None = None
         self._z_travel_override_mm: float | None = None
@@ -66,6 +67,7 @@ class XYZRobot:
         )
 
         self._is_homed = False
+        self._homed_axes.clear()
 
     def disconnect(self) -> None:
         """Schließt die serielle Verbindung"""
@@ -74,6 +76,7 @@ class XYZRobot:
 
         self._serial = None
         self._is_homed = False
+        self._homed_axes.clear()
 
     @property
     def is_connected(self) -> bool:
@@ -136,18 +139,38 @@ class XYZRobot:
     # --------------------------------------------------
 
     def homing(self, command_timeout: float = 60.0) -> list[str]:
+        self._homed_axes.clear()
+        self._is_homed = False
         response = self.send_gcode("G28", command_timeout=command_timeout)
+        self._homed_axes = {"X", "Y", "Z"}
         self._is_homed = True
         return response
 
     def homing_x(self, command_timeout: float = 60.0) -> list[str]:
-        return self.send_gcode("G28X", command_timeout=command_timeout)
+        self._begin_axis_homing("X")
+        response = self.send_gcode("G28X", command_timeout=command_timeout)
+        self._mark_axis_homed("X")
+        return response
 
     def homing_y(self, command_timeout: float = 60.0) -> list[str]:
-        return self.send_gcode("G28Y", command_timeout=command_timeout)
+        self._begin_axis_homing("Y")
+        response = self.send_gcode("G28Y", command_timeout=command_timeout)
+        self._mark_axis_homed("Y")
+        return response
 
     def homing_z(self, command_timeout: float = 60.0) -> list[str]:
-        return self.send_gcode("G28Z", command_timeout=command_timeout)
+        self._begin_axis_homing("Z")
+        response = self.send_gcode("G28Z", command_timeout=command_timeout)
+        self._mark_axis_homed("Z")
+        return response
+
+    def _begin_axis_homing(self, axis: str) -> None:
+        self._homed_axes.discard(axis)
+        self._is_homed = False
+
+    def _mark_axis_homed(self, axis: str) -> None:
+        self._homed_axes.add(axis)
+        self._is_homed = self._homed_axes == {"X", "Y", "Z"}
 
     def move_absolute(
         self,
@@ -550,6 +573,16 @@ class XYZRobot:
             else:
                 self.z_to_clear()
 
+    def mark_dot_absolute(self, x: float, y: float) -> None:
+        """Setzt einen echten Punkt durch Absenken ohne XY-Bewegung."""
+        self._validate_xy_points([(x, y)])
+        try:
+            self.z_to_clear()
+            self.move_xy_travel_absolute(x=x, y=y)
+            self.z_to_mark()
+        finally:
+            self.z_to_clear()
+
     def mark_char(
             self,
             char: str,
@@ -716,7 +749,10 @@ class XYZRobot:
                 )
                 absolute_points.append((px, py))
 
-            self.mark_polyline_absolute(absolute_points)
+            if len(absolute_points) == 1:
+                self.mark_dot_absolute(*absolute_points[0])
+            else:
+                self.mark_polyline_absolute(absolute_points)
 
     def mark_point(
             self,
@@ -734,46 +770,19 @@ class XYZRobot:
         - "cross"
         - "circle_point"
         - "plus_circle"
+        - "plus_double_circle"
+        - "plus_open_point"
+        - "cross_open_point"
+        - "square_point"
         """
 
         self.z_to_travel()
         self.move_xy_travel_absolute(x=x, y=y)
 
+        circle_radii = MARKER_CIRCLE_RADII.get(shape, ())
         if shape == "circle_point":
-            radius = size / 2
-
-            self.move_circle_mark(
-                x=x,
-                y=y,
-                radius=radius
-            )
-
-            self.mark_shape(
-                shape_name="circle_point",
-                x=x,
-                y=y,
-                size=size,
-                angle_deg=angle_deg
-            )
-
-            return
-
-        if shape == "plus_circle":
-            self.mark_shape(
-                shape_name="plus_circle",
-                x=x,
-                y=y,
-                size=size,
-                angle_deg=angle_deg
-            )
-
-            self.move_circle_mark(
-                x=x,
-                y=y,
-                radius=size * 0.7 / 2
-            )
-
-            return
+            for radius_factor in circle_radii:
+                self.move_circle_mark(x=x, y=y, radius=size * radius_factor)
 
         self.mark_shape(
             shape_name=shape,
@@ -782,6 +791,10 @@ class XYZRobot:
             size=size,
             angle_deg=angle_deg
         )
+
+        if shape != "circle_point":
+            for radius_factor in circle_radii:
+                self.move_circle_mark(x=x, y=y, radius=size * radius_factor)
 
     def mark_point_with_label(
             self,
@@ -802,24 +815,11 @@ class XYZRobot:
 
         points_to_check: list[tuple[float, float]] = []
 
-        if marker_shape == "circle_point":
-            radius = marker_size / 2
-            self._check_circle_within_workspace(x, y, radius)
-            points_to_check.extend(
-                self._get_shape_points("circle_point", x, y, marker_size, angle_deg)
-            )
-
-        elif marker_shape == "plus_circle":
-            radius = marker_size * 0.7 / 2
-            self._check_circle_within_workspace(x, y, radius)
-            points_to_check.extend(
-                self._get_shape_points("plus_circle", x, y, marker_size, angle_deg)
-            )
-
-        else:
-            points_to_check.extend(
-                self._get_shape_points(marker_shape, x, y, marker_size, angle_deg)
-            )
+        for radius_factor in MARKER_CIRCLE_RADII.get(marker_shape, ()):
+            self._check_circle_within_workspace(x, y, marker_size * radius_factor)
+        points_to_check.extend(
+            self._get_shape_points(marker_shape, x, y, marker_size, angle_deg)
+        )
 
         points_to_check.extend(
             self._get_text_points(

@@ -49,11 +49,12 @@ class XYZConfig:
 class TrackerConfig:
     udp_port: int = 10000
 
-    capture_timeout_s: float = 30.0
+    capture_timeout_s: float = 10.0
+    capture_settle_time_s: float = 0.5
 
     stable_threshold_mm: float = 0.1
-    stable_required_count: int = 5
-    stable_min_duration_s: float = 1.0
+    stable_required_count: int = 3
+    stable_min_duration_s: float = 0.0
 
     ccr_radius_mm: float = 19.05
 
@@ -102,6 +103,8 @@ class MarkerConfig:
     shape: str = "plus"
 
     size_mm: float = 80.0
+
+    text_height_mm: float = 8.0
 
     angle_deg: float = 0.0
 
@@ -404,8 +407,17 @@ def validate_config(config: MowerConfig) -> None:
     except (TypeError, ValueError):
         errors.append("tracker.udp_port muss eine ganze Zahl sein.")
     positive(config.tracker.capture_timeout_s, "tracker.capture_timeout_s")
+    positive(
+        config.tracker.capture_settle_time_s,
+        "tracker.capture_settle_time_s",
+        allow_zero=True,
+    )
     positive(config.tracker.stable_threshold_mm, "tracker.stable_threshold_mm")
-    positive(config.tracker.stable_min_duration_s, "tracker.stable_min_duration_s")
+    positive(
+        config.tracker.stable_min_duration_s,
+        "tracker.stable_min_duration_s",
+        allow_zero=True,
+    )
     try:
         stable_required_count = int(config.tracker.stable_required_count)
         if stable_required_count < 2:
@@ -428,6 +440,12 @@ def validate_config(config: MowerConfig) -> None:
         errors.append("arn.direction_sign darf nicht 0 sein.")
 
     positive(config.marker.size_mm, "marker.size_mm")
+    text_height_mm = positive(config.marker.text_height_mm, "marker.text_height_mm")
+    if text_height_mm is not None and text_height_mm > 50.0:
+        errors.append("marker.text_height_mm darf höchstens 50 mm betragen.")
+    from XYZ_Robot.marker_shapes import MARKER_SHAPES
+    if config.marker.shape not in MARKER_SHAPES or config.marker.shape == "none":
+        errors.append("marker.shape enthält keine unterstützte Markierungsart.")
     if config.marker.label_mode not in {"Keine", "Punktnummer", "Bemerkung"}:
         errors.append(
             "marker.label_mode muss Keine, Punktnummer oder Bemerkung sein."
@@ -674,6 +692,37 @@ def update_marker_label_mode(label_mode: str) -> None:
     config = load_config()
     config.marker.label_mode = value
     save_config(config)
+
+
+def update_marker_defaults(
+    *,
+    shape: str,
+    size_mm: float,
+    text_height_mm: float,
+) -> None:
+    """Speichert Markierungsart und beide Groessen in der aktiven Config."""
+    from XYZ_Robot.marker_shapes import MARKER_SHAPES
+
+    normalized_shape = str(shape).strip()
+    normalized_size = float(size_mm)
+    normalized_text_height = float(text_height_mm)
+    if normalized_shape not in MARKER_SHAPES or normalized_shape == "none":
+        raise ValueError(f"Unbekannte Markierungsart: {shape}")
+    if normalized_size <= 0.0:
+        raise ValueError("Die Markierungsgröße muss größer als 0 mm sein.")
+    if not 1.0 <= normalized_text_height <= 50.0:
+        raise ValueError("Die Textgröße muss zwischen 1 und 50 mm liegen.")
+
+    config = load_config()
+    config.marker.shape = normalized_shape
+    config.marker.size_mm = normalized_size
+    config.marker.text_height_mm = normalized_text_height
+    validate_config(config)
+    save_config(config)
+
+    CONFIG.marker.shape = normalized_shape
+    CONFIG.marker.size_mm = normalized_size
+    CONFIG.marker.text_height_mm = normalized_text_height
 
 
 # --------------------------------------------------

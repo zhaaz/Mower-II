@@ -422,6 +422,7 @@ class MarkerOffsetCalibrationDialog:
                 label=label,
                 marker_size=calibration_marker_size_mm,
                 marker_shape=CONFIG.marker.shape,
+                text_height=float(getattr(CONFIG.marker, "text_height_mm", 8.0)),
                 angle_deg=CONFIG.marker.angle_deg,
                 z_mark_mm=z_mark_mm,
                 z_clear_mm=z_clear_mm,
