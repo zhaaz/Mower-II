@@ -50,6 +50,27 @@ class XYZHomingTests(unittest.TestCase):
         self.assertFalse(robot._is_homed)
         self.assertEqual(robot._homed_axes, {"Y", "Z"})
 
+    def test_individually_homed_axis_is_released_for_motion(self) -> None:
+        robot = XYZRobot(port="TEST")
+        robot.send_gcode = Mock(return_value=["ok"])
+        robot._homed_axes = {"Z"}
+
+        robot.move_absolute(z=190.0)
+
+        with self.assertRaisesRegex(RuntimeError, "Homing fehlt für X"):
+            robot.move_absolute(x=10.0)
+
+    def test_zero_component_does_not_require_other_axis_homing(self) -> None:
+        robot = XYZRobot(port="TEST")
+        robot.send_gcode = Mock(return_value=["ok"])
+        robot.get_current_position = Mock(return_value={"X": 10.0, "Y": 20.0, "Z": 190.0})
+        robot._homed_axes = {"X"}
+
+        robot.move_relative(dx=1.0, dy=0.0)
+
+        with self.assertRaisesRegex(RuntimeError, "Homing fehlt für Y"):
+            robot.move_relative(dx=0.0, dy=1.0)
+
     def test_worker_updates_axis_state_after_successful_homing(self) -> None:
         robot = Mock()
         robot.is_connected = True

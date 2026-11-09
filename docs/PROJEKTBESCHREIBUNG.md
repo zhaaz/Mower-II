@@ -183,6 +183,7 @@ Zustände kontrolliert zwischen Hardware- und GUI-Ebene.
 | `Transformation/` | Helmert-Transformation, Geometrie, Koordinatenabbildung und Transformationsworkflow |
 | `config/` | Python-Konfigurationsmodell, Standardwerte, Laden, Migration und Validierung |
 | `data/` | Veränderliche Nutzdaten außerhalb des Programmcodes |
+| `firmware/` | Versionierte Firmware für Murata-Arduino und künftig SKR/Marlin |
 | `tests/` | Automatisierte, hardwarefreie Softwaretests |
 | `docs/` | Zentrale Projektdokumentation |
 
@@ -238,6 +239,24 @@ Kann der Trackerstandpunkt nicht geladen werden, wird die Initialisierung mit
 einer Warnung fortgesetzt. ARN-Referenz und ARN-Aktivierung werden in diesem
 Fall übersprungen, weil keine sichere Sollrichtung zum Tracker berechnet werden
 kann. Die Software verwendet dafür nicht ersatzweise den Ursprung `(0, 0, 0)`.
+
+#### Verbindungsvalidierung
+
+Ein erfolgreich geöffneter COM- oder UDP-Port gilt nicht automatisch als
+gültige Komponentenverbindung. Mower II prüft jede Komponente anhand ihres
+Protokolls:
+
+| Komponente | Freigabekriterium | Fehlerverhalten |
+| --- | --- | --- |
+| Tracker | UDP-Empfänger startet und während der Initialisierung liegen aktuelle, parsebare Trackerkoordinaten vor | Initialisierung endet nach Timeout am Tracker-Schritt |
+| XYZ / SKR 3 | Die Steuerung beantwortet `M114` mit einer parsebaren XYZ-Position | Port wird geschlossen; XYZ bleibt nicht verbunden |
+| Murata SCH16T | Arduino beantwortet `ID?` mit `#DEVICE_ID=MOWER_MURATA_SCH16T_K01;PROTOCOL=1`; anschließend folgen mindestens drei zeitlich fortlaufende Messdatensätze | Port wird geschlossen; Murata bleibt nicht verbunden |
+| GYEMS | Modell- und Statusabfrage liefern gültige RS485-Rahmen mit passendem Befehl, konfigurierter Motor-ID sowie korrekten Header- und Datenprüfsummen | Port wird geschlossen; GYEMS bleibt nicht verbunden |
+
+Die Murata-Kennung wird nur auf Anfrage ausgegeben. Der bestehende Datenstrom
+`time_us;gyro_z_dps;yaw_raw_deg` bleibt dadurch für andere Programme
+unverändert. Fehler erscheinen im Log und Komponentenstatus sowie beim
+manuellen Verbinden beziehungsweise im Initialisierungsdialog.
 
 ### 6.3 Transformationsworkflow
 
@@ -482,16 +501,22 @@ Deaktivieren wird ein Geschwindigkeitskommando von 0 gesendet.
 gemeinsam bedient werden. Der Dialog darf auch im getrennten Zustand geöffnet
 werden und bietet dann das Verbinden über die serielle Portauswahl an. Neben
 dem vollständigen Homing können X, Y und Z einzeln referenziert werden. Der
-Referenzstatus wird für jede Achse angezeigt; normale Fahrbefehle werden erst
-freigegeben, wenn alle drei Achsen erfolgreich referenziert sind. Während ein
+Referenzstatus wird für jede Achse angezeigt. Nach einem Einzelachsen-Homing
+wird nur die erfolgreich referenzierte Achse freigegeben: X-Homing aktiviert
+X+/X-, Y-Homing aktiviert Y+/Y- und Z-Homing aktiviert Z+/Z-. Kombinierte
+absolute XYZ-Fahrten sowie Markier- und Transformationsabläufe bleiben bis zum
+vollständigen Homing aller drei Achsen gesperrt. Schlägt ein erneutes Homing
+fehl, wird die Freigabe der betroffenen Achse wieder entzogen. Während ein
 Auftrag läuft, sind konkurrierende Verbindungs-, Homing- und Fahrbefehle
 gesperrt.
 
 Relative X-, Y- und Z-Bewegungen sowie absolute Zielpositionen bleiben im
 selben Dialog verfügbar. Das Richtungskreuz entspricht der Bedienansicht: X+
-liegt oben, X− unten, Y+ links und Y− rechts. Die aktuelle Position wird dort
-angezeigt und kann aktualisiert werden; ein separater Menüpunkt zum
-Positionslesen ist nicht vorgesehen.
+liegt oben, X− unten, Y+ links und Y− rechts. **Auf Mitte** fährt X und Y auf
+die geometrische Mitte des in der Config definierten Arbeitsraums und ist nach
+erfolgreichem X- und Y-Homing verfügbar; Z wird dabei nicht verändert. Die
+aktuelle Position wird dort angezeigt und kann aktualisiert werden; ein
+separater Menüpunkt zum Positionslesen ist nicht vorgesehen.
 
 Das Menü **Drehmotor** enthält die regelmäßig benötigten Funktionen zum
 Verbinden, Trennen, Anzeigen des Status und Öffnen der GYEMS-Diagnose. Die
@@ -890,6 +915,12 @@ Verbindungen erst nach dem Trennen und erneuten Verbinden wirksam.
 |  | `minimum_required_measurements` | Mindestanzahl gültiger Messungen |
 |  | `allow_scale`, `max_scale_deviation` | Maßstabsschätzung und Plausibilitätsgrenze |
 | `paths` | Tracker-, Log-, Projekt- und Messpfade | Externe Datenablage |
+
+Der standardmäßig freigegebene Software-Arbeitsraum beträgt X=0…500 mm,
+Y=0…450 mm und Z=150…200 mm. Diese Config-Grenzen sind für
+Erreichbarkeitsprüfung, Arbeitsraummitte und sämtliche Fahrfreigaben
+maßgeblich. Die Marlin-Firmware besitzt mit Y=0…500 mm eine größere technische
+Grenze; Mower II nutzt bewusst nur den freigegebenen Bereich bis Y=450 mm.
 
 ### 8.3 JSON-Hinweise
 

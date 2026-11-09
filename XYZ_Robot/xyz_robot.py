@@ -181,7 +181,7 @@ class XYZRobot:
         command_timeout: float = 30
     ) -> list[str]:
 
-        self._require_homed()
+        self._require_axes_homed(x=x, y=y, z=z)
         self._validate_absolute_position(x=x, y=y, z=z)
         self.send_gcode("G90", command_timeout=5.0)
         command = self._build_move_command(x=x, y=y, z=z, feedrate=feedrate)
@@ -196,7 +196,14 @@ class XYZRobot:
         command_timeout: float = 30
     ) -> list[str]:
 
-        self._require_homed()
+        # Eine relative Nullkomponente bewegt die betreffende Achse nicht und
+        # darf deshalb kein zusätzliches Homing verlangen (z. B. X-Jog mit
+        # dy=0.0).
+        self._require_axes_homed(
+            x=dx if dx not in (None, 0.0) else None,
+            y=dy if dy not in (None, 0.0) else None,
+            z=dz if dz not in (None, 0.0) else None,
+        )
         target = self._calculate_relative_target(dx, dy, dz)
         self._validate_absolute_position(x=target["X"], y=target["Y"], z=target["Z"])
 
@@ -312,6 +319,19 @@ class XYZRobot:
     def _require_homed(self) -> None:
         if not self._is_homed:
             raise RuntimeError("Fahrbefehl nicht erlaubt: Vorher muss ein Homing aller Achsen ausgeführt werden.")
+
+    def _require_axes_homed(self, **axis_values: float | None) -> None:
+        """Verlangt Homing nur für die Achsen des konkreten Fahrbefehls."""
+        required = {
+            axis.upper()
+            for axis, value in axis_values.items()
+            if value is not None and axis.upper() in {"X", "Y", "Z"}
+        }
+        missing = sorted(required - self._homed_axes)
+        if missing:
+            raise RuntimeError(
+                "Fahrbefehl nicht erlaubt: Homing fehlt für " + ", ".join(missing) + "."
+            )
 
     def _build_move_command(
             self,

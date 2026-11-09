@@ -15,6 +15,9 @@ except ImportError:
 
 EventCallback = Callable[[str], None]
 StateCallback = Callable[[MurataState], None]
+CONNECT_VALIDATION_TIMEOUT_S = 2.0
+CONNECT_VALIDATION_PACKET_COUNT = 3
+CONNECT_VALIDATION_MIN_SPAN_S = 0.01
 
 
 class MurataWorker:
@@ -105,6 +108,41 @@ class MurataWorker:
 
         self.sensor = SCH16T(on_log=self._log)
         self.sensor.connect(port=port, baudrate=int(baudrate))
+
+        # Ein geöffneter COM-Port ist kein Nachweis für den SCH16T. Der Sensor
+        # sendet fortlaufend gültige Dreifachwerte; mindestens einer davon muss
+        # beim Verbindungsaufbau ankommen.
+        try:
+            deadline = time.monotonic() + CONNECT_VALIDATION_TIMEOUT_S
+            first_sensor_time_s: float | None = None
+            while time.monotonic() < deadline:
+                snap = self.sensor.snapshot()
+                if snap.valid_packets > 0 and first_sensor_time_s is None:
+                    first_sensor_time_s = float(snap.sensor_time_s)
+                if (
+                    first_sensor_time_s is not None
+                    and snap.valid_packets >= CONNECT_VALIDATION_PACKET_COUNT
+                    and float(snap.sensor_time_s) - first_sensor_time_s >= CONNECT_VALIDATION_MIN_SPAN_S
+                ):
+                    break
+                if not snap.connected:
+                    raise RuntimeError("Serielle Verbindung wurde vom Gerät geschlossen.")
+                time.sleep(0.05)
+            else:
+                raise TimeoutError(
+                    f"Innerhalb von {CONNECT_VALIDATION_TIMEOUT_S:.1f} s keinen fortlaufenden "
+                    f"SCH16T-Datenstrom ({CONNECT_VALIDATION_PACKET_COUNT} Datensätze) empfangen."
+                )
+        except Exception as exc:
+            self._disconnect_silent()
+            self.state.clear_measurement()
+            self.state.port = None
+            self.state.baudrate = None
+            self.state.status_text = "Not Connected"
+            raise RuntimeError(
+                f"Murata SCH16T auf {port} liefert keine gültigen Sensordaten: {exc}"
+            ) from exc
+
         self.state.connected = True
         self.state.port = port
         self.state.baudrate = int(baudrate)
@@ -162,7 +200,11 @@ class MurataWorker:
             return
 
         snap = sensor.snapshot()
-        self.state.connected = snap.connected
+        # Während der Verbindungsvalidierung darf ein lediglich geöffneter
+        # COM-Port den Zustand nicht vorzeitig auf "verbunden" setzen. Erst
+        # _connect() gibt nach dem geprüften SCH16T-Datenstrom frei.
+        if self.state.status_text != "Connecting":
+            self.state.connected = snap.connected
         self.state.sensor_time_s = snap.sensor_time_s
         self.state.raw_yaw_deg = snap.raw_yaw_deg
         self.state.angle_deg = snap.angle_deg

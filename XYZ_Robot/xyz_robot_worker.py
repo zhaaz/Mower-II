@@ -135,17 +135,36 @@ class XYZRobotWorker:
         self.robot = XYZRobot(port=port, baudrate=baudrate)
         self.robot.connect()
 
+        # Ein offener COM-Port beweist nicht, dass dort die SKR-Steuerung
+        # erreichbar ist. M114 muss erfolgreich eine XYZ-Position liefern,
+        # bevor die Verbindung als gültig gilt.
+        try:
+            position = self.robot.get_current_position()
+        except Exception as exc:
+            self._disconnect_silent()
+            self.state.connected = False
+            self.state.clear_homing()
+            self.state.port = None
+            self.state.clear_position()
+            self.state.status_text = "Not Connected"
+            raise RuntimeError(
+                f"SKR-Steuerung auf {port} antwortet nicht auf M114: {exc}"
+            ) from exc
+
         self.state.connected = True
         self.state.clear_homing()
         self.state.port = port
         self.state.baudrate = baudrate
         self.state.status_text = "Connected"
         self.state.error_text = None
+        self.state.set_position(position)
 
-        self._emit_info("Verbindung hergestellt")
-
-        # Verbindung plausibilisieren
-        self._read_position()
+        self._emit_info("SKR-Verbindung geprüft: M114-Position erhalten")
+        self._emit_info(
+            f"Position gelesen: X={position['X']:.3f}, "
+            f"Y={position['Y']:.3f}, Z={position['Z']:.3f}"
+        )
+        self._notify_state_changed()
 
     def _disconnect(self) -> None:
         self._disconnect_silent()

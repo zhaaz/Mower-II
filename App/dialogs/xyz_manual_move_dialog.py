@@ -139,6 +139,14 @@ def show_xyz_manual_move_dialog(
 
     default_feed_xy = _config_float(config, "xyz", "default_feedrate", 3000.0)
     default_feed_z = _config_float(config, "xyz", "feedrate_z", 900.0)
+    workspace_center_x = (
+        _config_float(config, "xyz", "x_min", 0.0)
+        + _config_float(config, "xyz", "x_max", 500.0)
+    ) / 2.0
+    workspace_center_y = (
+        _config_float(config, "xyz", "y_min", 0.0)
+        + _config_float(config, "xyz", "y_max", 400.0)
+    ) / 2.0
     step_xy_var = tk.StringVar(value="10.0")
     step_z_var = tk.StringVar(value="1.0")
     feed_xy_var = tk.StringVar(value=f"{default_feed_xy:.0f}")
@@ -181,6 +189,22 @@ def show_xyz_manual_move_dialog(
         send_xyz_command("jog", dz=dz, feedrate=feed)
         set_current_action("XYZ-Jog Z gesendet.")
 
+    def move_xy_to_center() -> None:
+        feed = parse_float(feed_xy_var.get(), "Feedrate XY")
+        if feed is None:
+            return
+        log(
+            "XYZ fahre auf Arbeitsraummitte: "
+            f"X={workspace_center_x:.3f}, Y={workspace_center_y:.3f}, Feedrate={feed:.0f}"
+        )
+        send_xyz_command(
+            "move_absolute",
+            x=workspace_center_x,
+            y=workspace_center_y,
+            feedrate=feed,
+        )
+        set_current_action("XYZ fährt auf die Mitte des Arbeitsraums.")
+
     move_frame = ttk.LabelFrame(root, text="Relative Bewegung", padding=10)
     move_frame.grid(row=4, column=0, sticky="ew", pady=(0, 10))
     for col in range(5):
@@ -198,6 +222,8 @@ def show_xyz_manual_move_dialog(
     move_buttons[1].grid(row=1, column=0, padx=6, pady=4, sticky="ew")
     move_buttons[2].grid(row=1, column=2, padx=6, pady=4, sticky="ew")
     move_buttons[3].grid(row=2, column=1, padx=6, pady=4, sticky="ew")
+    center_button = ttk.Button(move_frame, text="Auf Mitte", command=move_xy_to_center)
+    center_button.grid(row=1, column=1, padx=6, pady=4, sticky="ew")
     ttk.Separator(move_frame, orient="vertical").grid(row=0, column=3, rowspan=3, padx=16, sticky="ns")
     ttk.Label(move_frame, text="Z-Achse").grid(row=0, column=4, padx=6, pady=4, sticky="w")
     move_buttons[4].grid(row=1, column=4, padx=6, pady=4, sticky="ew")
@@ -270,6 +296,9 @@ def show_xyz_manual_move_dialog(
         connected = bool(state is not None and getattr(state, "connected", False))
         busy = bool(state is not None and getattr(state, "busy", False))
         homed = bool(state is not None and getattr(state, "homed", False))
+        homed_x = bool(state is not None and getattr(state, "homed_x", homed))
+        homed_y = bool(state is not None and getattr(state, "homed_y", homed))
+        homed_z = bool(state is not None and getattr(state, "homed_z", homed))
         port = getattr(state, "port", None) if state is not None else None
         connection_var.set(
             f"Verbindung: {'verbunden' if connected else 'nicht verbunden'}"
@@ -293,9 +322,18 @@ def show_xyz_manual_move_dialog(
             button.configure(state="normal" if connected and not busy else "disabled")
         for button in position_buttons:
             button.configure(state="normal" if connected and not busy else "disabled")
-        movement_state = "normal" if connected and homed and not busy else "disabled"
-        for button in [*move_buttons, absolute_move_button]:
-            button.configure(state=movement_state)
+        move_buttons[0].configure(state="normal" if connected and homed_x and not busy else "disabled")
+        move_buttons[3].configure(state="normal" if connected and homed_x and not busy else "disabled")
+        move_buttons[1].configure(state="normal" if connected and homed_y and not busy else "disabled")
+        move_buttons[2].configure(state="normal" if connected and homed_y and not busy else "disabled")
+        move_buttons[4].configure(state="normal" if connected and homed_z and not busy else "disabled")
+        move_buttons[5].configure(state="normal" if connected and homed_z and not busy else "disabled")
+        center_button.configure(
+            state="normal" if connected and homed_x and homed_y and not busy else "disabled"
+        )
+        absolute_move_button.configure(
+            state="normal" if connected and homed_x and homed_y and homed_z and not busy else "disabled"
+        )
 
         dialog.after(200, update_state)
 

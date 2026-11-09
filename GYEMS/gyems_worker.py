@@ -136,14 +136,29 @@ class GyemsWorker:
                 inter_cmd_delay=0.02,
             )
             self._motor.connect()
+
+            # Ein geöffneter COM-Port ist kein GYEMS-Nachweis. Die
+            # Modellabfrage fordert einen RS-485-Rahmen mit GYEMS-Header,
+            # Motor-ID und Prüfsumme an; fremde Geräte (z. B. XYZ/SKR)
+            # bestehen diese Prüfung nicht.
+            info = self._motor.read_model_info()
+            status = self._motor.read_status()
+
             self._state.connected = True
             self._state.busy = False
             self._state.status_text = "Connected"
             self._state.error_text = None
+            self._state.model_driver = info.driver
+            self._state.model_motor = info.motor
+            self._state.hw_version = info.hw_version
+            self._state.fw_version = info.fw_version
+            self._state.temperature_C = int(status.temperature_C)
+            self._state.torque_current = int(status.torque_current)
+            self._state.speed_raw = int(status.speed_raw)
+            self._state.encoder_pos = int(status.encoder_pos)
+            self._state.ok_count += 1
             self._emit_info(f"GYEMS verbunden: {port}, ID={int(motor_id)}, Baudrate={int(baudrate)}")
             self._publish_state()
-            self._cmd_read_model_info()
-            self._cmd_read_once()
         except Exception as exc:
             self._safe_shutdown_and_close()
             self._state.connected = False

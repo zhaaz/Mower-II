@@ -185,7 +185,17 @@ class GyemsRmdRs485:
         self.ser.flush()
         time.sleep(self.inter_cmd_delay)
 
-        return self._read_frame()
+        response_cmd, response_mid, response_data = self._read_frame()
+        if response_cmd != (cmd & 0xFF):
+            raise GyemsProtocolError(
+                f"Unexpected response command 0x{response_cmd:02X} "
+                f"(expected 0x{cmd & 0xFF:02X})"
+            )
+        if response_mid != self.motor_id:
+            raise GyemsProtocolError(
+                f"Unexpected motor ID {response_mid} (expected {self.motor_id})"
+            )
+        return response_cmd, response_mid, response_data
 
     # ---------- high-level commands ----------
     def read_model_info(self) -> GyemsModelInfo:

@@ -786,7 +786,7 @@ class MowerOperatorApp(ctk.CTk):
         project_menu = Menu(file_menu, tearoff=False)
         project_menu.add_command(label="Neues Projekt", command=self.new_project_dialog)
         project_menu.add_command(label="Projekt laden...", command=self.load_project_dialog)
-        project_menu.add_command(label="Projekt speichern\tStrg+S", command=self.save_project)
+        project_menu.add_command(label="Projekt speichern [Ctrl+S]", command=self.save_project)
         project_menu.add_command(label="Projekt speichern unter...", command=self.save_project_as)
         file_menu.add_cascade(label="Projekt", menu=project_menu)
 
@@ -2560,12 +2560,21 @@ class MowerOperatorApp(ctk.CTk):
             if level.upper() == "ERROR":
                 self.log(f"GYEMS FEHLER: {message}")
                 self.set_current_action(f"GYEMS Fehler: {message}")
+                if bool(getattr(self, "_gyems_connect_dialog_pending", False)):
+                    self._gyems_connect_dialog_pending = False
+                    messagebox.showerror(
+                        "Drehmotor verbinden",
+                        "Die GYEMS-Verbindung konnte nicht geprüft werden:\n\n"
+                        f"{message}",
+                        parent=self,
+                    )
             elif level.upper() == "WARNING":
                 self.log(f"GYEMS WARNUNG: {message}")
             else:
                 self.log(f"GYEMS: {message}")
                 lower_message = message.lower()
                 if "verbunden" in lower_message:
+                    self._gyems_connect_dialog_pending = False
                     self.set_current_action("Drehmotor verbunden.")
                 elif "getrennt" in lower_message:
                     self.set_current_action("Drehmotor getrennt.")
@@ -2694,6 +2703,7 @@ class MowerOperatorApp(ctk.CTk):
             return
 
         try:
+            self._gyems_connect_dialog_pending = True
             self.gyems_worker.send_command(
                 "connect",
                 port=settings.port,
@@ -2706,6 +2716,7 @@ class MowerOperatorApp(ctk.CTk):
             )
             self.set_current_action("Drehmotor-Verbindung wird aufgebaut...")
         except Exception as exc:
+            self._gyems_connect_dialog_pending = False
             self.log(f"GYEMS verbinden fehlgeschlagen: {exc}")
             messagebox.showerror("Drehmotor", str(exc), parent=self)
             self.set_current_action("Drehmotor-Verbindung fehlgeschlagen.")
@@ -2923,7 +2934,21 @@ class MowerOperatorApp(ctk.CTk):
         def apply_log() -> None:
             self.log(f"Murata: {text}")
             lower_text = text.lower()
-            if "driftmessung abgeschlossen" in lower_text:
+            if lower_text.startswith("fehler:") and bool(
+                getattr(self, "_gyro_connect_dialog_pending", False)
+            ):
+                self._gyro_connect_dialog_pending = False
+                messagebox.showerror(
+                    "Murata verbinden",
+                    "Die Murata-Verbindung konnte nicht geprüft werden:\n\n"
+                    f"{text.removeprefix('FEHLER:').strip()}",
+                    parent=self,
+                )
+                self.set_current_action("Murata SCH16T Verbindung fehlgeschlagen.")
+            elif "murata sch16t verbunden" in lower_text:
+                self._gyro_connect_dialog_pending = False
+                self.set_current_action("Murata SCH16T verbunden.")
+            elif "driftmessung abgeschlossen" in lower_text:
                 self.set_current_action("Murata SCH16T Driftmessung abgeschlossen.")
             elif "drift gesetzt" in lower_text:
                 self.set_current_action("Murata SCH16T Driftwert gesetzt.")
@@ -2971,6 +2996,7 @@ class MowerOperatorApp(ctk.CTk):
             return
 
         try:
+            self._gyro_connect_dialog_pending = True
             self.gyro_worker.send_command(
                 "connect",
                 port=settings.port,
@@ -2982,6 +3008,7 @@ class MowerOperatorApp(ctk.CTk):
             )
             self.set_current_action("Murata SCH16T Verbindung wird aufgebaut...")
         except Exception as exc:
+            self._gyro_connect_dialog_pending = False
             self.log(f"Murata SCH16T verbinden fehlgeschlagen: {exc}")
             messagebox.showerror("Murata", str(exc), parent=self)
             self.set_current_action("Murata SCH16T Verbindung fehlgeschlagen.")

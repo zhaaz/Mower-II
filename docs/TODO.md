@@ -9,38 +9,12 @@ offene Arbeiten. Erledigte Aufgaben werden durch Tests, Dokumentation und
 Git-Commits nachvollziehbar abgeschlossen und anschließend aus dieser Liste
 entfernt.
 
-## Als Nächstes
-
-- [ ] **Fehler und Abbruch der Initialisierung klarer melden**
-  - bei einem fehlgeschlagenen Schritt die konkrete Ursache verständlich
-    anzeigen,
-  - betroffene Komponente und fehlgeschlagenen Initialisierungsschritt nennen,
-  - deutlich machen, welche Komponenten bereits bereit sind und was für die
-    Fortsetzung noch fehlt,
-  - Statusanzeige, Log und Fehlermeldung konsistent aktualisieren.
-- [ ] **Datei-Menü überarbeiten**
-  - Projektverwaltung, Punktimport und Exporte logisch gruppieren,
-  - Bezeichnungen und Reihenfolge vereinheitlichen,
-  - selten verwendete Funktionen von den Hauptaktionen trennen.
-- [ ] **Komponentenverbindungen zuverlässig validieren**
-  - prüfen, warum ein geöffneter falscher COM-Port teilweise als erfolgreiche
-    Verbindung angezeigt wird,
-  - `verbunden` erst nach erkanntem Geräteprotokoll, plausibler Antwort oder
-    gültigen erwarteten Daten melden,
-  - Validierung und Timeout für XYZ, Murata und GYEMS getrennt festlegen,
-  - Portname und Validierungsergebnis eindeutig im Status und Log anzeigen,
-  - Fehlerfall „Port lässt sich öffnen, aber falsches Gerät antwortet“ testen.
-
 ## Praxistests
 
 - [ ] Prüfung `KAL-ROB-01`: Kalibrierung vor und nach zehn vollständigen
   Stiftwechseln durchführen und auswerten.
 - [ ] Prüfung `KAL-ROB-02`: Kalibrierung vor und nach 100 vollständigen
   Markierungen durchführen und auswerten.
-- [ ] Neues XYZ-Bedienfenster im getrennten und verbundenen Zustand prüfen.
-- [ ] Gesamt-Homing sowie X-, Y- und Z-Homing einzeln an der Hardware testen.
-- [ ] Prüfen, dass Fahrbefehle erst nach vollständiger Referenzierung aktiv sind.
-- [ ] Prüfen, dass ein fehlgeschlagenes Re-Homing die Fahrfreigabe entfernt.
 - [ ] Export und Full Export mit realen Projekt- und Messdaten kontrollieren.
 
 ## Später

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from dataclasses import dataclass
 from typing import Callable
 
@@ -10,6 +11,9 @@ import serial
 
 DEFAULT_BAUDRATE = 115200
 MICROS_WRAP = 2 ** 32
+DEVICE_ID_QUERY = b"ID?\n"
+EXPECTED_DEVICE_ID = "#DEVICE_ID=MOWER_MURATA_SCH16T_K01;PROTOCOL=1"
+DEVICE_ID_TIMEOUT_S = 4.0
 
 LogCallback = Callable[[str], None]
 
@@ -83,6 +87,33 @@ class SCH16T:
             int(baudrate),
             timeout=0.25,
         )
+        connection.reset_input_buffer()
+
+        # Aktiver, rueckwaertskompatibler Handshake: Die Firmware sendet die
+        # Kennung nur auf Anfrage. Passive Altprogramme sehen daher weiterhin
+        # ausschliesslich den unveraenderten Messdatenstrom.
+        try:
+            deadline = time.monotonic() + DEVICE_ID_TIMEOUT_S
+            next_query = 0.0
+            identified = False
+            while time.monotonic() < deadline:
+                now = time.monotonic()
+                if now >= next_query:
+                    connection.write(DEVICE_ID_QUERY)
+                    connection.flush()
+                    next_query = now + 0.5
+                line = connection.readline().decode("utf-8", errors="replace").strip()
+                if line == EXPECTED_DEVICE_ID:
+                    identified = True
+                    break
+            if not identified:
+                raise RuntimeError(
+                    f"Keine passende Gerätekennung empfangen (erwartet: {EXPECTED_DEVICE_ID})."
+                )
+        except Exception:
+            connection.close()
+            raise
+
         connection.reset_input_buffer()
         self.ser = connection
         self.running = True
