@@ -11,6 +11,7 @@ from tkinter import messagebox, ttk
 from typing import Any, Callable
 
 from config.mower_config import CONFIG, update_marker_defaults
+from App.dialogs.dialog_keyboard import set_enter_default
 from XYZ_Robot.marker_shapes import MARKER_CIRCLE_RADII, MARKER_SHAPES
 from XYZ_Robot.stroke_font import STROKE_FONT
 
@@ -277,6 +278,11 @@ class TestMarkingDialog:
             style="TestMark.TButton",
         )
         self.btn_execute.grid(row=0, column=2, padx=(6, 0), sticky="ew")
+        set_enter_default(
+            self.window,
+            self.btn_close,
+            enabled=lambda: not self.workflow_running,
+        )
 
     def _bind_preview_updates(self) -> None:
         self.shape_var.trace_add("write", lambda *_args: self.update_preview())

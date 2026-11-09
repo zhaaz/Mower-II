@@ -7,6 +7,8 @@ from tkinter import ttk
 from tkinter.scrolledtext import ScrolledText
 from typing import Any, Callable
 
+from App.dialogs.dialog_keyboard import set_enter_default
+
 
 RefreshCallback = Callable[[], None]
 
@@ -118,9 +120,11 @@ class PointViewerDialog:
         ttk.Button(header, text="Aktualisieren", command=self.refresh_table, style="PointViewer.TButton").grid(
             row=0, column=1, padx=(8, 0), sticky="e"
         )
-        ttk.Button(header, text="Schließen", command=self.close, style="PointViewer.TButton").grid(
+        self.btn_close = ttk.Button(header, text="Schließen", command=self.close, style="PointViewer.TButton")
+        self.btn_close.grid(
             row=0, column=2, padx=(8, 0), sticky="e"
         )
+        set_enter_default(self.window, self.btn_close)
 
         body = ttk.Panedwindow(root, orient="vertical")
         body.grid(row=1, column=0, sticky="nsew")

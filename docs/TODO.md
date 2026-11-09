@@ -18,15 +18,6 @@ entfernt.
   - deutlich machen, welche Komponenten bereits bereit sind und was für die
     Fortsetzung noch fehlt,
   - Statusanzeige, Log und Fehlermeldung konsistent aktualisieren.
-- [ ] **Default-Buttons und Tastaturbedienung vereinheitlichen**
-  - sinnvolle, sichere Standardaktion für `Enter` festlegen,
-  - neutrale Dialogaktion einheitlich **Schließen** nennen und – sofern keine
-    ausdrücklich festgelegte fachliche Standardaktion gilt – als
-    Enter-Standard verwenden; nicht zwischen **Abbrechen** und **Schließen**
-    wechseln,
-  - `Escape` einheitlich für Abbruch beziehungsweise Schließen verwenden,
-  - destruktive oder bewegungsauslösende Aktionen nicht versehentlich als
-    Standard vorbelegen.
 - [ ] **Datei-Menü überarbeiten**
   - Projektverwaltung, Punktimport und Exporte logisch gruppieren,
   - Bezeichnungen und Reihenfolge vereinheitlichen,

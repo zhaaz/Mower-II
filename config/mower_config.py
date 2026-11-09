@@ -185,9 +185,10 @@ class PathsConfig:
 
     tracker_station_file: str = "data/tracker/tracker_station.txt"
     log_dir: str = "data/logs"
-    measurement_plans_dir: str = "data/messungen/messplaene"
-    calibration_results_dir: str = "data/messungen/kalibrierung"
+    measurement_plans_dir: str = "data/punktdateien"
+    calibration_results_dir: str = "data/kalibrierung"
     projects_dir: str = "data/projekte"
+    exports_dir: str = "data/export"
 
 
 @dataclass
@@ -318,22 +319,27 @@ def _migrate_legacy_paths(paths_data: dict[str, Any]) -> tuple[dict[str, Any], b
         changed = tracker_value != migrated["tracker_station_file"]
 
     replacements = {
-        "log_dir": ("logs", "data/logs"),
+        "log_dir": ({"logs"}, "data/logs"),
         "measurement_plans_dir": (
-            "measurement_plans",
-            "data/messungen/messplaene",
+            {"measurement_plans", "data/messungen/messplaene"},
+            "data/punktdateien",
+        ),
+        "calibration_results_dir": (
+            {"data/messungen/kalibrierung"},
+            "data/kalibrierung",
         ),
     }
-    for key, (legacy_value, new_value) in replacements.items():
+    for key, (legacy_values, new_value) in replacements.items():
         current = str(migrated.get(key, "")).strip().replace("\\", "/").rstrip("/")
-        if not current or current == legacy_value:
+        if not current or current in legacy_values:
             if migrated.get(key) != new_value:
                 migrated[key] = new_value
                 changed = True
 
     for key, value in (
-        ("calibration_results_dir", "data/messungen/kalibrierung"),
+        ("calibration_results_dir", "data/kalibrierung"),
         ("projects_dir", "data/projekte"),
+        ("exports_dir", "data/export"),
     ):
         if key not in migrated:
             migrated[key] = value
@@ -376,6 +382,7 @@ def validate_config(config: MowerConfig) -> None:
         "measurement_plans_dir",
         "calibration_results_dir",
         "projects_dir",
+        "exports_dir",
     ):
         value = getattr(config.paths, name, "")
         if not isinstance(value, str) or not value.strip():

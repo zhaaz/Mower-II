@@ -8,6 +8,8 @@ import tkinter as tk
 from tkinter import ttk
 from typing import Any, Callable
 
+from App.dialogs.dialog_keyboard import set_enter_default
+
 
 ReceiverGetter = Callable[[], Any | None]
 MAX_QUEUED_DATAGRAMS = 1000
@@ -92,7 +94,9 @@ class TrackerUdpTestDialog:
             side=tk.LEFT
         )
         ttk.Button(buttons, text="Leeren", command=self.clear).pack(side=tk.LEFT, padx=(8, 0))
-        ttk.Button(buttons, text="Schließen", command=self.close).pack(side=tk.RIGHT)
+        self.btn_close = ttk.Button(buttons, text="Schließen", command=self.close)
+        self.btn_close.pack(side=tk.RIGHT)
+        set_enter_default(self.window, self.btn_close)
 
     def show(self) -> None:
         self._update_loop()

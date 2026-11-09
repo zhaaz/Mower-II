@@ -4,6 +4,8 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import messagebox, ttk
 
+from App.dialogs.dialog_keyboard import set_enter_default
+
 from App.services.flexible_point_import import (
     FlexibleImportSettings,
     load_points_flexible,
@@ -212,10 +214,12 @@ class FreePointImportDialog(tk.Toplevel):
 
         footer = ttk.Frame(self, padding=(10, 5, 10, 10))
         footer.grid(row=3, column=0, sticky="ew")
-        ttk.Button(footer, text="Abbrechen", command=self._cancel).pack(side="right")
+        self.btn_cancel = ttk.Button(footer, text="Abbrechen", command=self._cancel)
+        self.btn_cancel.pack(side="right")
         ttk.Button(footer, text="Punkte importieren", command=self._import).pack(
             side="right", padx=(0, 8)
         )
+        set_enter_default(self, self.btn_cancel)
 
     def _mapping_box(
             self,

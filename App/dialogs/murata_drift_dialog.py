@@ -6,6 +6,8 @@ import tkinter as tk
 from tkinter import messagebox, ttk
 from typing import Any, Callable
 
+from App.dialogs.dialog_keyboard import set_enter_default
+
 
 StateGetter = Callable[[], Any]
 CommandSender = Callable[[str], None]
@@ -153,6 +155,11 @@ class MurataDriftDialog:
 
         self.btn_close = ttk.Button(buttons, text="Schließen", command=self.close, style="Murata.TButton")
         self.btn_close.grid(row=0, column=4, padx=(5, 0), sticky="ew")
+        set_enter_default(
+            self.window,
+            self.btn_close,
+            enabled=lambda: not bool(getattr(self.state_getter(), "drift_active", False)),
+        )
 
         self._update_button_states(None)
 

@@ -6,6 +6,8 @@ from typing import Any, Callable
 import tkinter as tk
 from tkinter import messagebox, ttk
 
+from App.dialogs.dialog_keyboard import set_enter_default
+
 
 StateGetter = Callable[[], Any]
 SendCommand = Callable[..., bool]
@@ -253,7 +255,8 @@ def show_xyz_manual_move_dialog(
         command=move_absolute,
     )
     absolute_move_button.grid(row=0, column=1, padx=6, sticky="ew")
-    ttk.Button(button_frame, text="Schließen", command=dialog.destroy).grid(
+    close_button = ttk.Button(button_frame, text="Schließen", command=dialog.destroy)
+    close_button.grid(
         row=0, column=2, padx=(6, 0), sticky="ew"
     )
 
@@ -300,6 +303,7 @@ def show_xyz_manual_move_dialog(
     update_state()
     dialog.bind("<Escape>", lambda _event: dialog.destroy())
     dialog.protocol("WM_DELETE_WINDOW", dialog.destroy)
+    set_enter_default(dialog, close_button)
     parent.wait_window(dialog)
 
 

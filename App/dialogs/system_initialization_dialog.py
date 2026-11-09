@@ -197,6 +197,7 @@ class SystemInitializationDialog:
         self.trafo_finished_event = threading.Event()
         self.tracker_station_loaded = False
         self.initialization_warnings: list[str] = []
+        self.active_step_key: str | None = None
 
         self.steps: list[StepState] = [
             StepState("xyz_connect", "XYZ verbinden"),
@@ -374,9 +375,13 @@ class SystemInitializationDialog:
             self.log("")
             self.log("Initialisierung abgebrochen.")
         except Exception as exc:
-            self.set_status(f"Fehler: {exc}")
+            step_label = self._step_label(self.active_step_key)
+            self.set_step(self.active_step_key or "", "FEHLER")
+            self.set_status(f"Fehler bei {step_label}: {exc}")
             self.log("")
-            self.log(f"FEHLER: {exc}")
+            self.log(f"FEHLER bei {step_label}: {exc}")
+            ready = self._ready_step_labels()
+            self.gui_queue.put(("initialization_error", (step_label, str(exc), ready)))
         finally:
             self.gui_queue.put(("workflow_finished", success))
 
@@ -959,6 +964,16 @@ class SystemInitializationDialog:
                     self.btn_close.focus_set()
                     if self.on_finished:
                         self.on_finished()
+                elif kind == "initialization_error":
+                    step_label, error_text, ready = payload
+                    ready_text = ", ".join(ready) if ready else "keine"
+                    messagebox.showerror(
+                        "Initialisierung fehlgeschlagen",
+                        f"Fehler bei: {step_label}\n\n{error_text}\n\n"
+                        f"Bereits bereit: {ready_text}\n\n"
+                        "Prüfen Sie die genannte Komponente und starten Sie die Initialisierung erneut.",
+                        parent=self.window,
+                    )
         except queue.Empty:
             pass
 
@@ -971,6 +986,12 @@ class SystemInitializationDialog:
             self.btn_close.invoke()
             return "break"
         return None
+
+    def _step_label(self, key: str | None) -> str:
+        return next((step.label for step in self.steps if step.key == key), "Initialisierung")
+
+    def _ready_step_labels(self) -> list[str]:
+        return [step.label for step in self.steps if self.step_vars[step.key].get() in {"OK", "bereits verbunden", "bereits OK"}]
 
     def execute_app_call(self, request: AppCallRequest) -> None:
         try:
@@ -1019,6 +1040,8 @@ class SystemInitializationDialog:
         self.gui_queue.put(("progress", (current, total)))
 
     def set_step(self, key: str, status: str) -> None:
+        if status == "läuft":
+            self.active_step_key = key
         self.gui_queue.put(("step", (key, status)))
 
     def log(self, text: str) -> None:

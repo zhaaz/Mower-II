@@ -83,8 +83,9 @@
     "paths": {
         "tracker_station_file": "data/tracker/tracker_station.txt",
         "log_dir": "data/logs",
-        "measurement_plans_dir": "data/messungen/messplaene",
-        "calibration_results_dir": "data/messungen/kalibrierung",
-        "projects_dir": "data/projekte"
+        "measurement_plans_dir": "data/punktdateien",
+        "calibration_results_dir": "data/kalibrierung",
+        "projects_dir": "data/projekte",
+        "exports_dir": "data/export"
     }
 }

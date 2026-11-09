@@ -1642,7 +1642,7 @@ class MowerOperatorApp(ctk.CTk):
         self.set_current_action("Punktdatei wird geladen...")
         file_path = filedialog.askopenfilename(
             title="Punktdatei importieren",
-            initialdir=str(get_configured_directory("measurement_plans_dir", "data/messungen/messplaene")),
+            initialdir=str(get_configured_directory("measurement_plans_dir", "data/punktdateien")),
             filetypes=[
                 ("Punktdateien", "*.txt *.csv"),
                 ("Textdateien", "*.txt"),
@@ -1688,7 +1688,7 @@ class MowerOperatorApp(ctk.CTk):
         self.set_current_action("Datei für freien Import auswählen...")
         file_path = filedialog.askopenfilename(
             title="Freier Import",
-            initialdir=str(get_configured_directory("measurement_plans_dir", "data/messungen/messplaene")),
+            initialdir=str(get_configured_directory("measurement_plans_dir", "data/punktdateien")),
             filetypes=[
                 ("Text- und CSV-Dateien", "*.txt *.csv *.dat *.xyz"),
                 ("Textdateien", "*.txt"),
@@ -1840,7 +1840,7 @@ class MowerOperatorApp(ctk.CTk):
 
         file_path = filedialog.asksaveasfilename(
             title=dialog_title,
-            initialdir=str(get_configured_directory("measurement_plans_dir", "data/messungen/messplaene").parent),
+            initialdir=str(get_configured_directory("exports_dir", "data/export")),
             initialfile=default_name,
             defaultextension=".txt",
             filetypes=[
@@ -2363,7 +2363,19 @@ class MowerOperatorApp(ctk.CTk):
         self.after(0, apply_error)
 
     def load_tracker_station_default(self) -> None:
-        self._load_tracker_station_from_path(get_tracker_station_file())
+        path = get_tracker_station_file()
+        if not path.exists():
+            messagebox.showwarning(
+                "Trackerstation",
+                "Am konfigurierten Standardpfad wurde keine Stationsdatei gefunden:\n\n"
+                f"{path}\n\n"
+                "Bitte die Stationsdatei ablegen oder über „Station aus Datei wählen...“ auswählen.",
+                parent=self,
+            )
+            self.log(f"Trackerstation nicht gefunden: {path}")
+            self.set_current_action("Trackerstation nicht gefunden.")
+            return
+        self._load_tracker_station_from_path(path)
 
     def load_tracker_position_dialog(self) -> None:
         self.set_current_action("Trackerstation wird geladen...")
@@ -2392,6 +2404,16 @@ class MowerOperatorApp(ctk.CTk):
             messagebox.showerror("Trackerstation", str(exc), parent=self)
             self.set_current_action("Trackerstation konnte nicht geladen werden.")
             return
+
+        x, y, z = self.tracker_station_xyz
+        messagebox.showinfo(
+            "Trackerstation geladen",
+            "Trackerstation geladen:\n\n"
+            f"X = {x:.3f} mm\n"
+            f"Y = {y:.3f} mm\n"
+            f"Z = {z:.3f} mm",
+            parent=self,
+        )
 
     def _load_tracker_station_or_raise(self, path: Path) -> None:
         x, y, z = self._read_tracker_xyz_from_file(path)

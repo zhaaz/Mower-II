@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import queue
 import threading
 import time
@@ -21,6 +22,7 @@ from config.mower_config import (
     resolve_runtime_path,
     update_marker_to_reflector_robot,
 )
+from App.dialogs.dialog_keyboard import set_enter_default
 from Transformation.marker_offset_calibration import (
     MarkerOffsetCalibrationResult,
     compute_marker_to_reflector_offset,
@@ -278,6 +280,11 @@ class MarkerOffsetCalibrationDialog:
             style="Offset.TButton",
         )
         self.btn_accept.grid(row=0, column=3, padx=(6, 0), sticky="ew")
+        set_enter_default(
+            self.window,
+            self.btn_accept,
+            enabled=lambda: not self.workflow_running,
+        )
 
     # --------------------------------------------------
     # Workflow
@@ -735,7 +742,7 @@ class MarkerOffsetCalibrationDialog:
             getattr(
                 CONFIG.paths,
                 "calibration_results_dir",
-                "data/messungen/kalibrierung",
+                "data/kalibrierung",
             )
         ) / "marker_offset"
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -822,6 +829,7 @@ class MarkerOffsetCalibrationDialog:
             return
 
         vector = tuple(float(v) for v in self.last_result.mean_offset_robot)
+        previous_vector = tuple(float(v) for v in self.previous_offset_robot)
 
         try:
             update_marker_to_reflector_robot(vector)
@@ -830,6 +838,17 @@ class MarkerOffsetCalibrationDialog:
             self.log(f"FEHLER beim Speichern der Kalibrierung: {exc}")
             messagebox.showerror("Marker-/Reflektorkalibrierung", str(exc), parent=self.window)
             return
+
+        try:
+            self.save_history_files(self.last_result, previous_vector)
+        except Exception as exc:
+            self.log(f"WARNUNG: Kalibrierhistorie konnte nicht gespeichert werden: {exc}")
+            messagebox.showwarning(
+                "Kalibrierhistorie",
+                "Der Kalibrierwert wurde gespeichert, aber die Historie konnte nicht geschrieben werden:\n\n"
+                f"{exc}",
+                parent=self.window,
+            )
 
         self.previous_offset_robot = vector
         self.log("")
@@ -840,6 +859,61 @@ class MarkerOffsetCalibrationDialog:
             self.on_finished()
 
         self.close()
+
+    def save_history_files(
+            self,
+            result: MarkerOffsetCalibrationResult,
+            previous_vector: tuple[float, float, float],
+    ) -> None:
+        """Schreibt einen unveränderlichen Historieneintrag nach Übernahme."""
+        history_dir = resolve_runtime_path(
+            getattr(CONFIG.paths, "calibration_results_dir", "data/kalibrierung")
+        ) / "historie"
+        history_dir.mkdir(parents=True, exist_ok=True)
+
+        timestamp = datetime.now()
+        stem = f"{timestamp.strftime('%Y-%m-%d_%H%M%S')}_marker_offset"
+        json_path = history_dir / f"{stem}.json"
+        txt_path = history_dir / f"{stem}.txt"
+        current = tuple(float(value) for value in result.mean_offset_robot)
+        delta = tuple(current[index] - previous_vector[index] for index in range(3))
+        payload = {
+            "timestamp": timestamp.isoformat(timespec="seconds"),
+            "calibration_type": "marker_to_reflector_offset",
+            "previous_offset_robot_mm": list(previous_vector),
+            "accepted_offset_robot_mm": list(current),
+            "delta_to_previous_mm": list(delta),
+            "quality": {
+                "rms_offset_mm": float(result.rms_offset),
+                "max_deviation_mm": float(result.max_deviation),
+                "std_offset_robot_mm": [float(value) for value in result.std_offset_robot],
+                "helmert_rms_mm": float(result.helmert.rms),
+                "helmert_max_residual_mm": float(result.helmert.max_residual),
+                "helmert_scale": float(result.helmert.scale),
+            },
+            "samples": [
+                {
+                    "label": sample.label,
+                    "robot_marker_mm": [float(value) for value in sample.robot_marker],
+                    "reflector_lt_mm": [float(value) for value in sample.reflector_lt],
+                    "marker_lt_mm": [float(value) for value in sample.marker_lt],
+                    "offset_robot_mm": [float(value) for value in sample.offset_robot],
+                }
+                for sample in result.samples
+            ],
+        }
+        json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        txt_path.write_text(
+            "Marker-/Reflektorkalibrierung – Historie\n"
+            f"Zeit: {payload['timestamp']}\n\n"
+            f"Bisher [mm]: X={previous_vector[0]:.6f}, Y={previous_vector[1]:.6f}, Z={previous_vector[2]:.6f}\n"
+            f"Übernommen [mm]: X={current[0]:.6f}, Y={current[1]:.6f}, Z={current[2]:.6f}\n"
+            f"Differenz [mm]: dX={delta[0]:.6f}, dY={delta[1]:.6f}, dZ={delta[2]:.6f}\n\n"
+            f"RMS={result.rms_offset:.6f} mm | Max={result.max_deviation:.6f} mm\n"
+            f"Helmert RMS={result.helmert.rms:.6f} mm | Max={result.helmert.max_residual:.6f} mm | Scale={result.helmert.scale:.12f}\n",
+            encoding="utf-8",
+        )
+        self.log(f"Kalibrierhistorie gespeichert: {json_path.name}, {txt_path.name}")
 
     # --------------------------------------------------
     # Queue / state
@@ -872,6 +946,7 @@ class MarkerOffsetCalibrationDialog:
                     result: MarkerOffsetCalibrationResult = payload
                     self.update_result_display(result)
                     self.btn_accept.configure(state="normal")
+                    self.btn_accept.focus_set()
                 elif kind == "workflow_finished":
                     self.workflow_running = False
                     self.btn_cancel.configure(state="disabled")

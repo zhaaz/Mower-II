@@ -450,7 +450,7 @@ Der Kalibrierablauf ist:
 Kalibriermarkierungen werden bewusst mit der doppelten Standard-Markierungsgröße
 gezeichnet, damit sie bei der manuellen Messung besser erkennbar sind. Eine
 übernommene Kalibrierung wird in der Config gespeichert; Ergebnisdateien liegen
-unter `data/messungen/kalibrierung/marker_offset/`.
+unter `data/kalibrierung/marker_offset/`.
 
 ### 6.7 Markierhöhen-Kalibrierung
 
@@ -979,9 +979,11 @@ MowerOperator/
     │   └── mower_config.json
     ├── tracker/
     │   └── tracker_station.txt
-    ├── messungen/
-    │   ├── kalibrierung/
-    │   └── messplaene/
+    ├── punktdateien/       # importierte Absteckpunktdateien
+    ├── export/             # Export und Full Export
+    ├── kalibrierung/
+    │   ├── marker_offset/  # detaillierte Arbeitsprotokolle (CSV/TXT)
+    │   └── historie/       # übernommene Kalibrierungen (JSON/TXT)
     ├── projekte/
     │   └── autosave/
     └── logs/
@@ -990,6 +992,11 @@ MowerOperator/
 Der Ordner `_internal` enthält technische PyInstaller-Bestandteile und wird
 nicht manuell bearbeitet. Der Ordner `data` muss bei Sicherung, Rechnerwechsel
 und Programmaktualisierung erhalten bleiben.
+
+Eine übernommene Marker-/Reflektorkalibrierung wird zusätzlich unveränderlich
+unter `data/kalibrierung/historie/` abgelegt: als JSON mit Messwerten und
+Qualitätsdaten sowie als kompakte TXT-Zusammenfassung. Der aktive Vektor bleibt
+weiterhin ausschließlich in der Konfiguration gespeichert.
 
 > **TODO – Datensicherung:** Speicherort, Intervall, Aufbewahrungsdauer und
 > verantwortliche Person festlegen.

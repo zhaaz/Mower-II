@@ -8,6 +8,7 @@ from tkinter import messagebox, ttk
 from typing import Any, Callable
 
 from config.mower_config import CONFIG, update_marker_z_heights_mm
+from App.dialogs.dialog_keyboard import set_enter_default
 
 
 StateGetter = Callable[[], Any]
@@ -183,10 +184,12 @@ class MarkerHeightCalibrationDialog:
         for col in range(2):
             button_frame.grid_columnconfigure(col, weight=1)
 
-        ttk.Button(button_frame, text="Abbrechen", command=self.close, style="MarkerHeight.TButton").grid(row=0, column=0, padx=(0, 6), sticky="ew")
+        self.btn_cancel = ttk.Button(button_frame, text="Abbrechen", command=self.close, style="MarkerHeight.TButton")
+        self.btn_cancel.grid(row=0, column=0, padx=(0, 6), sticky="ew")
         ttk.Button(button_frame, text="Neue Werte speichern", command=self.save_z_mark, style="MarkerHeight.TButton").grid(row=0, column=1, padx=(6, 0), sticky="ew")
 
         self.update_differences()
+        set_enter_default(self.window, self.btn_cancel)
 
     # --------------------------------------------------
     # Actions

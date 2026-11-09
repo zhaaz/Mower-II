@@ -4,6 +4,8 @@ import tkinter as tk
 from dataclasses import dataclass
 from tkinter import messagebox, ttk
 
+from App.dialogs.dialog_keyboard import set_enter_default
+
 
 @dataclass(frozen=True)
 class SerialConnectionSettings:
@@ -139,11 +141,12 @@ def show_serial_connect_dialog(
     ttk.Button(buttons, text="Verbinden", command=accept).grid(
         row=0, column=0, padx=(0, 6), sticky="ew"
     )
-    ttk.Button(buttons, text="Abbrechen", command=cancel).grid(
+    cancel_button = ttk.Button(buttons, text="Abbrechen", command=cancel)
+    cancel_button.grid(
         row=0, column=1, padx=(6, 0), sticky="ew"
     )
 
-    dialog.bind("<Return>", lambda _event: accept())
+    set_enter_default(dialog, cancel_button)
     dialog.bind("<Escape>", lambda _event: cancel())
     dialog.protocol("WM_DELETE_WINDOW", cancel)
 
