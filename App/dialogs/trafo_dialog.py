@@ -103,6 +103,7 @@ class TrafoDialog:
         self._build_ui()
         self.window.protocol("WM_DELETE_WINDOW", self.discard_and_close)
         self.window.bind("<Escape>", lambda _event: self.discard_and_close())
+        self.window.bind("<Return>", self._accept_default_with_return)
 
     def show(self) -> None:
         self.window.after(100, self.process_gui_queue)
@@ -483,10 +484,20 @@ class TrafoDialog:
             self.status_var.set("Transformation erfolgreich.")
             self.btn_accept.configure(state="normal")
             self.btn_discard.configure(state="normal")
+            # Die fachliche Standardaktion nach einer gültigen Trafo ist das
+            # Übernehmen. Fokus und Enter folgen deshalb diesem Button.
+            self.btn_accept.focus_set()
         else:
             self.log("  Transformation nicht erfolgreich.")
             self.status_var.set(f"Transformation nicht erfolgreich: {result.status}")
             self.btn_accept.configure(state="disabled")
+
+    def _accept_default_with_return(self, _event: tk.Event) -> str | None:
+        """Übernimmt eine gültige Transformation mit Enter."""
+        if str(self.btn_accept.cget("state")) == "normal":
+            self.btn_accept.invoke()
+            return "break"
+        return None
 
     def _reset_result_display(self) -> None:
         self.result = None

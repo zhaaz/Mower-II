@@ -225,6 +225,7 @@ class SystemInitializationDialog:
         self._build_ui()
         self.window.protocol("WM_DELETE_WINDOW", self.close_or_cancel)
         self.window.bind("<Escape>", lambda _event: self.close_or_cancel())
+        self.window.bind("<Return>", self._close_default_with_return)
 
     def show(self) -> None:
         self.window.after(100, self.process_gui_queue)
@@ -953,8 +954,9 @@ class SystemInitializationDialog:
                     self.workflow_running = False
                     self.btn_cancel.configure(state="disabled")
                     self.btn_close.configure(state="normal")
-                    if success:
-                        self.btn_close.focus_set()
+                    # Nach jedem beendeten Ablauf (auch bei Abbruch oder
+                    # Fehler) ist Schließen die sichere Standardaktion.
+                    self.btn_close.focus_set()
                     if self.on_finished:
                         self.on_finished()
         except queue.Empty:
@@ -962,6 +964,13 @@ class SystemInitializationDialog:
 
         if not self.closed:
             self.window.after(100, self.process_gui_queue)
+
+    def _close_default_with_return(self, _event: tk.Event) -> str | None:
+        """Schließt den fertiggestellten Initialisierungsdialog mit Enter."""
+        if not self.workflow_running and str(self.btn_close.cget("state")) == "normal":
+            self.btn_close.invoke()
+            return "break"
+        return None
 
     def execute_app_call(self, request: AppCallRequest) -> None:
         try:

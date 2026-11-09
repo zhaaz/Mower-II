@@ -28,10 +28,6 @@ entfernt.
     ausdrücklich festgelegte fachliche Standardaktion gilt – als
     Enter-Standard verwenden; nicht zwischen **Abbrechen** und **Schließen**
     wechseln,
-  - im Trafo-Fenster **Trafo übernehmen** als Enter-Standardaktion setzen,
-    sobald eine gültige Transformation vorliegt und der Button freigegeben ist,
-  - im Fenster **System initialisieren** nach beendetem Vorgang **Schließen**
-    als Enter-Standardaktion setzen, sobald keine Initialisierung mehr läuft,
   - `Escape` einheitlich für Abbruch beziehungsweise Schließen verwenden,
   - destruktive oder bewegungsauslösende Aktionen nicht versehentlich als
     Standard vorbelegen.

@@ -193,9 +193,28 @@ class PointMarkingDialog:
         self._populate_table()
         self.window.protocol("WM_DELETE_WINDOW", self.close)
         self.window.bind("<Escape>", lambda _event: self.close())
+        self.window.bind("<Return>", self._close_default_with_return)
 
     def show(self) -> None:
         self.window.after(100, self.process_gui_queue)
+        # Nach dem vollständigen Anzeigen erhält nicht die Tabelle, sondern
+        # Schließen den Fokus. Damit ist die Standardaktion auch sichtbar.
+        self.window.after(200, self._focus_close_default)
+
+    def _focus_close_default(self) -> None:
+        if not self.closed and not self.workflow_running:
+            self.btn_close.focus_force()
+
+    def _close_default_with_return(self, _event: tk.Event) -> str | None:
+        """Schließt den inaktiven Absteckdialog mit Enter."""
+        if (
+            not self.workflow_running
+            and str(self.btn_close.cget("state")) == "normal"
+            and str(self.btn_close.cget("text")) == "Schließen"
+        ):
+            self.btn_close.invoke()
+            return "break"
+        return None
 
     # --------------------------------------------------
     # UI
@@ -219,25 +238,33 @@ class PointMarkingDialog:
         root.grid_columnconfigure(0, weight=1)
         root.grid_rowconfigure(2, weight=1, minsize=120)
 
-        summary_frame = ttk.LabelFrame(root, text="Zusammenfassung", padding=10, style="PointMarking.TLabelframe")
-        summary_frame.grid(row=0, column=0, sticky="ew", pady=(0, 10))
-        summary_frame.grid_columnconfigure(0, weight=1)
+        status_frame = ttk.LabelFrame(root, text="Status", padding=10, style="PointMarking.TLabelframe")
+        status_frame.grid(row=0, column=0, sticky="ew", pady=(0, 10))
+        status_frame.grid_columnconfigure(1, weight=1)
 
-        reachable_count = len(self.reachable_results)
-        marked_count = sum(1 for result in self.reachable_results if result.marked)
-        unmarked_count = reachable_count - marked_count
+        self.marking_status_var = tk.StringVar(value="Bereit zur Absteckung.")
+        self.marking_progress_var = tk.DoubleVar(value=0.0)
+        self.marking_progress_text_var = tk.StringVar(value="0/0 Punkte abgesteckt")
 
-        self.summary_var = tk.StringVar(
-            value=(
-                f"Erreichbare Punkte: {reachable_count}    "
-                f"Bereits markiert: {marked_count}    "
-                f"Noch nicht markiert: {unmarked_count}"
-            )
+        ttk.Label(status_frame, text="Aktueller Schritt:", style="PointMarking.TLabel").grid(
+            row=0, column=0, padx=(0, 8), sticky="w"
         )
-        ttk.Label(summary_frame, textvariable=self.summary_var, style="PointMarking.TLabel").grid(
-            row=0,
-            column=0,
-            sticky="w",
+        ttk.Label(status_frame, textvariable=self.marking_status_var, style="PointMarking.TLabel").grid(
+            row=0, column=1, columnspan=2, sticky="w"
+        )
+        ttk.Label(status_frame, text="Fortschritt:", style="PointMarking.TLabel").grid(
+            row=1, column=0, padx=(0, 8), pady=(8, 0), sticky="w"
+        )
+        self.marking_progressbar = ttk.Progressbar(
+            status_frame,
+            orient="horizontal",
+            mode="determinate",
+            maximum=1.0,
+            variable=self.marking_progress_var,
+        )
+        self.marking_progressbar.grid(row=1, column=1, pady=(8, 0), sticky="ew")
+        ttk.Label(status_frame, textvariable=self.marking_progress_text_var, style="PointMarking.TLabel").grid(
+            row=1, column=2, padx=(8, 0), pady=(8, 0), sticky="e"
         )
 
         label_frame = ttk.LabelFrame(root, text="Beschriftung", padding=10, style="PointMarking.TLabelframe")
@@ -502,6 +529,11 @@ class PointMarkingDialog:
         self.workflow_running = True
         self.abort_event.clear()
         self.update_buttons()
+        self._set_marking_progress(
+            completed=0,
+            total=len(selected_results),
+            status="Absteckung wird vorbereitet.",
+        )
         result = selected_results[0]
         self.log(f"Absteckposition anzeigen: {result.name}.")
         self.workflow_thread = threading.Thread(
@@ -653,6 +685,11 @@ class PointMarkingDialog:
         self.workflow_running = True
         self.abort_event.clear()
         self.update_buttons()
+        self._set_marking_progress(
+            completed=0,
+            total=len(selected_results),
+            status="Absteckung wird vorbereitet.",
+        )
         self.log(f"Markierung gestartet: {len(selected_results)} Punkt(e).")
         self.log(f"Beschriftung: {self.label_mode_var.get()}")
         if self.align_to_tracker_axes_var.get():
@@ -696,11 +733,15 @@ class PointMarkingDialog:
 
     def _marking_thread_main(self, selected_results: list[PointReachability]) -> None:
         outcomes: list[MarkingOutcome] = []
+        marked_count = 0
         try:
             total = len(selected_results)
             for index, result in enumerate(selected_results, start=1):
                 self.check_abort()
                 self._validate_runtime_state()
+                self.gui_queue.put(
+                    ("marking_progress", (marked_count, total, f"{result.name} wird abgesteckt."))
+                )
 
                 refreshed = evaluate_points_reachability(
                     points=[result.point],
@@ -718,6 +759,9 @@ class PointMarkingDialog:
                             f"{result.name}: nicht abgesteckt – nicht mehr erreichbar",
                             "skipped",
                         )
+                    )
+                    self.gui_queue.put(
+                        ("marking_progress", (marked_count, total, f"{result.name}: nicht erreichbar."))
                     )
                     continue
 
@@ -762,6 +806,7 @@ class PointMarkingDialog:
                     pass
 
                 self._increment_marking_count(result.point)
+                marked_count += 1
                 self._set_marking_state(result.point, "marked")
                 self._checkpoint(f"Markierung {result.name} physisch abgeschlossen", None)
                 if was_marked:
@@ -769,6 +814,9 @@ class PointMarkingDialog:
 
                 try:
                     if self.measure_after_marking_var.get():
+                        self.gui_queue.put(
+                            ("marking_progress", (marked_count, total, f"{result.name}: Kontrollmessung läuft."))
+                        )
                         measure_z_mm = self.move_to_measurement_position(
                             x=float(refreshed.robot_x),
                             y=float(refreshed.robot_y),
@@ -800,6 +848,9 @@ class PointMarkingDialog:
                         )
                     )
                     self.gui_queue.put(("points_changed", None))
+                    self.gui_queue.put(
+                        ("marking_progress", (marked_count, total, f"{result.name}: abgesteckt, Messung nicht möglich."))
+                    )
                     continue
 
                 self._set_marking_state(result.point, "completed")
@@ -822,8 +873,17 @@ class PointMarkingDialog:
                         ),
                     )
                 self.gui_queue.put(("points_changed", None))
+                self.gui_queue.put(
+                    ("marking_progress", (marked_count, total, f"{result.name}: abgesteckt."))
+                )
 
             self.log("Markierung abgeschlossen.")
+            self.gui_queue.put(
+                (
+                    "marking_progress",
+                    (marked_count, total, f"Absteckung abgeschlossen: {marked_count}/{total} Punkte abgesteckt."),
+                )
+            )
 
         except InterruptedError:
             self.log("Markierung abgebrochen.")
@@ -1375,6 +1435,13 @@ class PointMarkingDialog:
                     self._write_log(str(payload))
                 elif kind == "points_changed":
                     self.refresh_after_point_change()
+                elif kind == "marking_progress":
+                    completed, total, status = payload
+                    self._set_marking_progress(
+                        completed=int(completed),
+                        total=int(total),
+                        status=str(status),
+                    )
                 elif kind == "workflow_finished":
                     self.workflow_running = False
                     self.refresh_after_point_change()
@@ -1531,17 +1598,19 @@ class PointMarkingDialog:
                 ),
             )
 
-        reachable_count = len(self.reachable_results)
-        marked_count = sum(1 for result in self.reachable_results if result.marked)
-        unmarked_count = reachable_count - marked_count
-        self.summary_var.set(
-            f"Erreichbare Punkte: {reachable_count}    "
-            f"Bereits markiert: {marked_count}    "
-            f"Noch nicht markiert: {unmarked_count}"
-        )
-
         if self.on_points_changed:
             self.on_points_changed()
+
+    def _set_marking_progress(self, *, completed: int, total: int, status: str) -> None:
+        """Aktualisiert den sichtbaren Fortschritt der aktuellen Absteckung."""
+        safe_total = max(int(total), 0)
+        safe_completed = min(max(int(completed), 0), safe_total)
+        self.marking_status_var.set(status)
+        self.marking_progressbar.configure(maximum=max(safe_total, 1))
+        self.marking_progress_var.set(float(safe_completed))
+        self.marking_progress_text_var.set(
+            f"{safe_completed}/{safe_total} Punkte abgesteckt"
+        )
 
     def log(self, text: str) -> None:
         self.gui_queue.put(("log", text))
