@@ -204,6 +204,16 @@ class XYZRobot:
         command = self._build_move_command(x=dx, y=dy, z=dz, feedrate=feedrate)
         return self.send_gcode(command, command_timeout=command_timeout)
 
+    def wait_until_motion_complete(self, command_timeout: float = 240.0) -> list[str]:
+        """Wartet, bis die Firmware alle eingereihten Bewegungen ausgeführt hat.
+
+        Die ``ok``-Antwort eines Fahrbefehls bestätigt lediglich dessen
+        Annahme durch die Firmware. ``M400`` bildet die notwendige Barriere,
+        bevor eine Position als physisch erreicht gilt, etwa vor einer
+        Tracker-Kontrollmessung.
+        """
+        return self.send_gcode("M400", command_timeout=command_timeout)
+
     def set_marker_heights(
             self,
             *,

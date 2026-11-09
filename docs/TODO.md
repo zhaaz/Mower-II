@@ -1,6 +1,6 @@
 # Mower II – TODO
 
-**Stand:** 05.11.2026  
+**Stand:** 09.11.2026
 **Zweck:** Verbindliche operative Aufgabenliste für Entwicklung und Praxistests
 
 Die technische Beschreibung des aktuellen Softwarestands befindet sich in
@@ -11,10 +11,6 @@ entfernt.
 
 ## Als Nächstes
 
-- [ ] **Abschlussmeldungen der Absteckung überarbeiten**
-  - je Punkt zwischen markiert und gemessen, markiert ohne Messung sowie Fehler
-    unterscheiden,
-  - übersichtliche Gesamtzusammenfassung nach mehreren Punkten anzeigen.
 - [ ] **Fehler und Abbruch der Initialisierung klarer melden**
   - bei einem fehlgeschlagenen Schritt die konkrete Ursache verständlich
     anzeigen,

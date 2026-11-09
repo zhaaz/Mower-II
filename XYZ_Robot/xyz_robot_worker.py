@@ -271,6 +271,7 @@ class XYZRobotWorker:
             dz=dz,
             feedrate=feedrate
         )
+        robot.wait_until_motion_complete()
 
         self.state.status_text = "Connected"
         self._read_position()
@@ -293,6 +294,7 @@ class XYZRobotWorker:
             z=z,
             feedrate=feedrate
         )
+        robot.wait_until_motion_complete()
 
         self.state.status_text = "Connected"
 
@@ -317,6 +319,7 @@ class XYZRobotWorker:
             z=z,
             feedrate=feedrate
         )
+        robot.wait_until_motion_complete()
 
         position = robot.get_current_position()
         self.state.set_position(position)
@@ -433,6 +436,9 @@ class XYZRobotWorker:
         finally:
             # Jede Markierungsart muss mit sicher angehobenem Stift enden.
             robot.z_to_travel()
+            # G-Code-"ok" bedeutet nur angenommen. Erst M400 bestätigt,
+            # dass Markierung und anschließendes Anheben physisch fertig sind.
+            robot.wait_until_motion_complete()
 
         self.state.status_text = "Connected"
         self._emit_info(done_text)

@@ -314,6 +314,8 @@ Die geometrische Umrechnung und der Absteckablauf erfolgen in diesen Schritten:
    `Z_TRAVEL` zur Zielposition.
 5. Die Markierungsform wird mit `Z_MARK` für den Kontakt und `Z_CLEAR` zwischen
    getrennten Linienzügen ausgeführt. Danach fährt der Stift auf `Z_TRAVEL`.
+   Vor dem nächsten Schritt wartet die Software mit der Firmware-Barriere
+   `M400`, bis diese gesamte Bewegungsfolge physisch beendet ist.
 6. Bei aktiver Kontrollmessung wird `Z_TRAVEL` verifiziert und auf dieser Höhe
    ausschließlich in XY nochmals exakt die Punktmitte angefahren.
 7. Auf `Z_TRAVEL` wird der obere Reflektor mit der zentralen

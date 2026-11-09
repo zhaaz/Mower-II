@@ -531,8 +531,8 @@ class PointMarkingDialog:
         self.update_buttons()
         self._set_marking_progress(
             completed=0,
-            total=len(selected_results),
-            status="Absteckung wird vorbereitet.",
+            total=0,
+            status="Absteckposition wird angefahren.",
         )
         result = selected_results[0]
         self.log(f"Absteckposition anzeigen: {result.name}.")
@@ -815,7 +815,14 @@ class PointMarkingDialog:
                 try:
                     if self.measure_after_marking_var.get():
                         self.gui_queue.put(
-                            ("marking_progress", (marked_count, total, f"{result.name}: Kontrollmessung läuft."))
+                            (
+                                "marking_progress",
+                                (
+                                    marked_count,
+                                    total,
+                                    f"{result.name}: abgesteckt. Messposition wird angefahren.",
+                                ),
+                            )
                         )
                         measure_z_mm = self.move_to_measurement_position(
                             x=float(refreshed.robot_x),
@@ -823,6 +830,12 @@ class PointMarkingDialog:
                             name=result.name,
                         )
                         try:
+                            # Erst jetzt steht der Roboter auf der Messposition;
+                            # erst ab diesem Zeitpunkt beginnt die Stable-Point-
+                            # Kontrollmessung tatsächlich.
+                            self.gui_queue.put(
+                                ("marking_progress", (marked_count, total, f"{result.name}: Kontrollmessung läuft."))
+                            )
                             self.measure_marked_point(result.point, result.name, measure_z_mm=measure_z_mm)
                         finally:
                             self.move_to_z_travel_after_measurement(result.name)
