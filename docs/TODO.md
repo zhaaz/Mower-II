@@ -41,7 +41,6 @@ entfernt.
 - [ ] Gesamt-Homing sowie X-, Y- und Z-Homing einzeln an der Hardware testen.
 - [ ] Prüfen, dass Fahrbefehle erst nach vollständiger Referenzierung aktiv sind.
 - [ ] Prüfen, dass ein fehlgeschlagenes Re-Homing die Fahrfreigabe entfernt.
-- [ ] Tracker-Stabilitätsprüfung mehrfach mit beiden UDP-Formaten testen.
 - [ ] Export und Full Export mit realen Projekt- und Messdaten kontrollieren.
 
 ## Später
