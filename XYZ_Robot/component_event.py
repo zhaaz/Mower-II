@@ -1,3 +1,5 @@
+"""Stellt strukturierte Ereignisse der XYZ-Komponente für Oberfläche und Logs bereit."""
+
 # component_event.py
 
 from dataclasses import dataclass, field

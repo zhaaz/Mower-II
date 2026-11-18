@@ -1,3 +1,5 @@
+"""Bündelt Schriftarten, Farben und klassische ttk-Stile der Anwendung."""
+
 # App/ui/classic_style.py
 
 from __future__ import annotations

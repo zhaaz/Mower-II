@@ -19,7 +19,7 @@ except ModuleNotFoundError:
 
 from Murata.murata_state import MurataState
 from Murata.murata_worker import MurataWorker
-from Murata.sch16t import MICROS_WRAP, SCH16T
+from Murata.sch16t import DEVICE_ID_QUERY, EXPECTED_DEVICE_ID, MICROS_WRAP, SCH16T
 
 
 class SCH16TTests(unittest.TestCase):
@@ -96,6 +96,7 @@ class SCH16TTests(unittest.TestCase):
     def test_connect_uses_verified_serial_settings(self) -> None:
         connection = Mock()
         connection.is_open = True
+        connection.readline.return_value = (EXPECTED_DEVICE_ID + "\n").encode("utf-8")
         thread = Mock()
 
         serial_factory = Mock(return_value=connection)
@@ -111,7 +112,9 @@ class SCH16TTests(unittest.TestCase):
             115200,
             timeout=0.25,
         )
-        connection.reset_input_buffer.assert_called_once_with()
+        self.assertEqual(connection.reset_input_buffer.call_count, 2)
+        connection.write.assert_called_once_with(DEVICE_ID_QUERY)
+        connection.flush.assert_called_once_with()
         thread.start.assert_called_once_with()
 
 

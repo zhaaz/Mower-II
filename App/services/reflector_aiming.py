@@ -1,3 +1,5 @@
+"""Berechnet Winkelabweichung und Motorkommando für die Reflektornachführung."""
+
 from __future__ import annotations
 
 import math

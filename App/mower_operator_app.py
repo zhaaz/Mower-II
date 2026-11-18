@@ -1,3 +1,5 @@
+"""Koordiniert Hauptfenster, Hardwarekomponenten, Projekte und Bedienabläufe."""
+
 # App/mower_operator_app.py
 # Version 18: Projektroot aus Dateipfad der App ermitteln
 
@@ -138,6 +140,16 @@ except Exception as exc:
     _record_startup_import_error("Sitzungs-Autosave", exc)
 
 try:
+    from App.services.marking_geometry import marker_bounding_radius, polygon_contains_circle
+    from App.services.point_reachability import apply_reachability_to_points, evaluate_points_reachability
+except Exception as exc:
+    marker_bounding_radius = None
+    polygon_contains_circle = None
+    apply_reachability_to_points = None
+    evaluate_points_reachability = None
+    _record_startup_import_error("Erreichbarkeitsprüfung", exc)
+
+try:
     from XYZ_Robot.xyz_robot_worker import XYZRobotWorker
 except Exception as exc:
     XYZRobotWorker = None
@@ -196,6 +208,12 @@ try:
 except Exception as exc:
     show_test_marking_dialog = None
     _record_startup_import_error("Testmarkierungsdialog", exc)
+
+try:
+    from App.dialogs.investigation_marking_dialog import show_investigation_marking_dialog
+except Exception as exc:
+    show_investigation_marking_dialog = None
+    _record_startup_import_error("Untersuchungsdialog", exc)
 
 try:
     from App.dialogs.point_viewer_dialog import show_point_viewer_dialog
@@ -859,6 +877,13 @@ class MowerOperatorApp(ctk.CTk):
         system_menu.add_command(label="Aktive Config anzeigen", command=self.show_active_config)
         system_menu.add_command(label="Config neu laden", command=self.reload_config)
         menu_bar.add_cascade(label="System", menu=system_menu)
+
+        investigation_menu = Menu(menu_bar, tearoff=False)
+        investigation_menu.add_command(
+            label="Punkte markieren...",
+            command=self.investigation_marking_dialog,
+        )
+        menu_bar.add_cascade(label="Untersuchungen", menu=investigation_menu)
 
         view_menu = Menu(menu_bar, tearoff=False)
         view_menu.add_command(label="Karte aktualisieren", command=lambda: self.refresh_points(keep_map_view=True))
@@ -1934,6 +1959,15 @@ class MowerOperatorApp(ctk.CTk):
             messagebox.showerror("Log öffnen", str(exc), parent=self)
 
     def on_close(self) -> None:
+        should_close = messagebox.askyesno(
+            "Programm beenden",
+            "Programm wirklich beenden?",
+            parent=self,
+            default=messagebox.NO,
+        )
+        if not should_close:
+            return
+
         self._autosave_checkpoint(
             "Programm ordnungsgemäß beendet",
             clean_shutdown=True,
@@ -3781,6 +3815,33 @@ class MowerOperatorApp(ctk.CTk):
         self.set_current_action("Testmarkierung abgeschlossen.")
         self.update_status()
 
+    def investigation_marking_dialog(self) -> None:
+        """Öffnet die temporäre Serienmarkierung für Untersuchungen ohne Kontrollmessung."""
+        if show_investigation_marking_dialog is None:
+            messagebox.showerror(
+                "Untersuchungen",
+                "Der Untersuchungsdialog ist nicht verfügbar.",
+                parent=self,
+            )
+            return
+        if not self.xyz_ready or self.xyz_worker is None:
+            messagebox.showwarning("Untersuchungen", "XYZ ist nicht verbunden.", parent=self)
+            return
+        if not self.homing_done:
+            messagebox.showwarning(
+                "Untersuchungen",
+                "Bitte zuerst XYZ-Homing durchführen.",
+                parent=self,
+            )
+            return
+        self.log("Untersuchungsdialog für zufällige Markierungen wird geöffnet.")
+        show_investigation_marking_dialog(
+            parent=self,
+            xyz_worker=self.xyz_worker,
+            xyz_state_getter=lambda: self.xyz_state,
+            log=self.log,
+        )
+
     def activate_arn(self) -> None:
         self.set_current_action("Reflektornachführung wird aktiviert...")
 
@@ -4077,6 +4138,8 @@ class MowerOperatorApp(ctk.CTk):
         if bool(getattr(point, "marked", False)):
             return "abgesteckt"
         if bool(getattr(point, "reachable", False)):
+            if getattr(point, "reachability_quality", "") == "estimated":
+                return "voraussichtlich erreichbar"
             return "erreichbar"
         return "nicht erreichbar"
 
@@ -4168,12 +4231,14 @@ class MowerOperatorApp(ctk.CTk):
             live_orientation_lt_deg=self._current_gyro_orientation_lt_deg(),
         )
 
-        # Die Wagenanzeige darf auch nach einer ungültig gewordenen
-        # Transformation mit Tracker/Murata weiter live aktualisiert werden.
-        # Die Live-Erreichbarkeit darf daraus aber NICHT abgeleitet werden,
-        # weil sie sonst wie eine gültige Absteckfreigabe wirken wuerde.
-        reachability_workspace = state.workspace_polygon if self._map_visualization_valid_for_reachability() else None
-        self._update_live_reachability_from_visualization(reachability_workspace)
+        # Dreistufige Erreichbarkeit:
+        # - ohne Trafo konservative Live-Schätzung aus Wagenpose und Arbeitsraum,
+        # - mit Trafo genaue Symbolprüfung in Roboterkoordinaten,
+        # - unmittelbar vor der Markierung zusätzliche Textprüfung im Dialog.
+        self._update_live_reachability_from_visualization(
+            state.workspace_polygon,
+            precise=self._map_visualization_valid_for_reachability(),
+        )
 
         display_state = state
         if self._map_visualization_has_robot_geometry(state):
@@ -4220,6 +4285,8 @@ class MowerOperatorApp(ctk.CTk):
     def _update_live_reachability_from_visualization(
             self,
             workspace_polygon: list[tuple[float, float]] | None,
+            *,
+            precise: bool,
     ) -> None:
         """Aktualisiert die Anzeige-Erreichbarkeit aus dem live dargestellten Markierbereich.
 
@@ -4232,17 +4299,45 @@ class MowerOperatorApp(ctk.CTk):
         if not self.points:
             return
 
+        if precise and evaluate_points_reachability is not None and apply_reachability_to_points is not None:
+            before = [
+                (bool(getattr(point, "reachable", False)), getattr(point, "reachability_quality", ""))
+                for point in self.points
+            ]
+            results = evaluate_points_reachability(
+                points=self.points,
+                trafo_manager=self.trafo_manager,
+                config=CONFIG,
+                debug=False,
+            )
+            apply_reachability_to_points(results)
+            after = [
+                (bool(getattr(point, "reachable", False)), getattr(point, "reachability_quality", ""))
+                for point in self.points
+            ]
+            if before != after:
+                self._update_point_list()
+                self._update_point_count_label()
+                self._update_selected_label()
+            return
+
         changed = False
         for point in self.points:
             marked = bool(getattr(point, "marked", False))
 
             if marked:
                 reachable = False
-            elif workspace_polygon:
+            elif workspace_polygon and marker_bounding_radius is not None and polygon_contains_circle is not None:
                 try:
-                    reachable = self._point_in_polygon(
+                    shape = str(getattr(CONFIG.marker, "shape", "plus"))
+                    radius = marker_bounding_radius(
+                        shape=shape,
+                        marker_size=float(getattr(CONFIG.marker, "size_mm", 10.0)),
+                    )
+                    reachable = polygon_contains_circle(
                         (float(getattr(point, "x")), float(getattr(point, "y"))),
                         workspace_polygon,
+                        radius,
                     )
                 except Exception:
                     reachable = False
@@ -4255,6 +4350,13 @@ class MowerOperatorApp(ctk.CTk):
                     changed = True
                 except Exception:
                     pass
+            try:
+                quality = "estimated" if reachable else "none"
+                if getattr(point, "reachability_quality", "") != quality:
+                    point.reachability_quality = quality
+                    changed = True
+            except Exception:
+                pass
 
         if changed:
             self._update_point_list()
@@ -4271,8 +4373,13 @@ class MowerOperatorApp(ctk.CTk):
             if bool(getattr(point, "reachable", False)) and not bool(getattr(point, "marked", False))
         )
         marked_count = sum(1 for point in self.points if bool(getattr(point, "marked", False)))
+        reachability_label = (
+            "erreichbar"
+            if self._map_visualization_valid_for_reachability()
+            else "voraussichtlich erreichbar"
+        )
         self.lbl_point_count.configure(
-            text=f"{len(self.points)} Punkte | {reachable_count} erreichbar | {marked_count} abgesteckt"
+            text=f"{len(self.points)} Punkte | {reachable_count} {reachability_label} | {marked_count} abgesteckt"
         )
 
     @staticmethod

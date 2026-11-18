@@ -1,3 +1,5 @@
+"""Zeichnet Projektpunkte, Tracker, Wagen und Arbeitsraum in der zoombaren Karte."""
+
 # App/map_view.py
 
 from __future__ import annotations
@@ -378,7 +380,7 @@ class MapView(ctk.CTkFrame):
             width = 1
 
             if point.reachable:
-                fill = "#2ecc71"
+                fill = "#f39c12" if getattr(point, "reachability_quality", "") == "estimated" else "#2ecc71"
                 outline = "#ffffff"
                 width = 2
 

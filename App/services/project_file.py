@@ -1,3 +1,5 @@
+"""Lädt und speichert Projekte sowie Standard- und Full-Exportdateien."""
+
 from __future__ import annotations
 
 import json
@@ -384,4 +386,3 @@ def _format_value(value: Any) -> str:
     if isinstance(value, (list, tuple)):
         return ", ".join(_format_value(item) for item in value)
     return str(value).replace("\n", " ").replace(";", ",")
-

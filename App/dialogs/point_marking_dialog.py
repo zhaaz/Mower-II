@@ -1,3 +1,5 @@
+"""Steuert Auswahl, Vorschau, Markierung, Kontrollmessung und Ergebnisanzeige."""
+
 # App/dialogs/point_marking_dialog.py
 
 from __future__ import annotations
@@ -25,6 +27,8 @@ from App.services.point_reachability import (
     evaluate_points_reachability,
     reachable_points_only,
 )
+from App.services.marking_geometry import check_marking_geometry
+from App.dialogs.dialog_keyboard import set_enter_default
 
 
 StateGetter = Callable[[], Any]
@@ -769,6 +773,45 @@ class PointMarkingDialog:
                 label_text = self.get_label_for_point(result.point)
                 label_info = label_text if label_text else "ohne Beschriftung"
                 marker_angle_deg = self._marker_angle_deg()
+                marker_shape = self.marker_shape_for_point(result.point)
+                geometry = check_marking_geometry(
+                    x=float(refreshed.robot_x),
+                    y=float(refreshed.robot_y),
+                    shape=marker_shape,
+                    marker_size=float(CONFIG.marker.size_mm),
+                    angle_deg=marker_angle_deg,
+                    x_min=float(CONFIG.xyz.x_min),
+                    x_max=float(CONFIG.xyz.x_max),
+                    y_min=float(CONFIG.xyz.y_min),
+                    y_max=float(CONFIG.xyz.y_max),
+                    text=label_text,
+                    text_height=float(getattr(CONFIG.marker, "text_height_mm", 8.0)),
+                )
+                if not geometry.shape_fits:
+                    self.log(
+                        f"{result.name}: wird übersprungen; Markierungsform ist nicht vollständig möglich "
+                        f"({geometry.shape_reason})."
+                    )
+                    outcomes.append(MarkingOutcome(
+                        result.name,
+                        f"{result.name}: nicht abgesteckt – Markierungsform außerhalb des Arbeitsraums",
+                        "skipped",
+                    ))
+                    continue
+                if label_text and not geometry.text_fits:
+                    action = self._wait_for_text_overflow_decision(result.name, geometry.text_reason)
+                    if action == "without_text":
+                        self.log(f"{result.name}: Text passt nicht; Markierung wird ohne Zusatzinfo ausgeführt.")
+                        label_text = ""
+                        label_info = "ohne Beschriftung"
+                    else:
+                        self.log(f"{result.name}: Markierung wegen zu großer Beschriftung übersprungen.")
+                        outcomes.append(MarkingOutcome(
+                            result.name,
+                            f"{result.name}: übersprungen – Markierung mit Text nicht möglich",
+                            "skipped",
+                        ))
+                        continue
                 self.log(f"{index}/{total}: markiere {result.name} ({label_info}).")
                 self.log(f"Markierwinkel: {marker_angle_deg:.3f} deg")
                 z_mark_mm, z_clear_mm, z_travel_mm = self._validated_marker_z_heights()
@@ -788,7 +831,7 @@ class PointMarkingDialog:
                         y=float(refreshed.robot_y),
                         label=label_text,
                         marker_size=CONFIG.marker.size_mm,
-                        marker_shape=self.marker_shape_for_point(result.point),
+                        marker_shape=marker_shape,
                         text_height=float(getattr(CONFIG.marker, "text_height_mm", 8.0)),
                         angle_deg=marker_angle_deg,
                         z_mark_mm=z_mark_mm,
@@ -1352,21 +1395,13 @@ class PointMarkingDialog:
 
     @staticmethod
     def marker_shape_for_point(point: Any) -> str:
-        shape = str(getattr(point, "marker_shape", "")).strip()
-        return shape if shape else str(getattr(CONFIG.marker, "shape", "plus"))
+        del point
+        return str(getattr(CONFIG.marker, "shape", "plus")).strip() or "plus"
 
     @staticmethod
     def marker_text_for_point(point: Any) -> str:
-        code = getattr(point, "marker_code", None)
-        shape = str(getattr(point, "marker_shape", "")).strip()
-
-        if code is None and not shape:
-            return str(getattr(CONFIG.marker, "shape", "plus"))
-
-        if code is None:
-            return shape
-
-        return f"{code} / {shape}" if shape else str(code)
+        del point
+        return str(getattr(CONFIG.marker, "shape", "plus")).strip() or "plus"
 
     @staticmethod
     def remark_for_point(point: Any) -> str:
@@ -1480,6 +1515,15 @@ class PointMarkingDialog:
                         decision["action"] = self.ask_preview_action(result)
                     finally:
                         release_event.set()
+                elif kind == "text_overflow":
+                    request = payload
+                    try:
+                        request["action"] = self.ask_text_overflow_action(
+                            str(request["point_name"]),
+                            str(request["reason"]),
+                        )
+                    finally:
+                        request["event"].set()
                 elif kind == "warning":
                     messagebox.showwarning("Punkte markieren", str(payload), parent=self.window)
                 elif kind == "error":
@@ -1499,6 +1543,63 @@ class PointMarkingDialog:
             parent=self.window,
             default=messagebox.OK,
         )
+
+    def _wait_for_text_overflow_decision(self, point_name: str, reason: str) -> str:
+        request = {
+            "point_name": point_name,
+            "reason": reason,
+            "action": "skip",
+            "event": threading.Event(),
+        }
+        self.gui_queue.put(("text_overflow", request))
+        while not request["event"].wait(0.1):
+            self.check_abort()
+        return str(request["action"])
+
+    def ask_text_overflow_action(self, point_name: str, reason: str) -> str:
+        selected = {"value": "skip"}
+        dialog = tk.Toplevel(self.window)
+        dialog.title("Markierung mit Text nicht möglich")
+        dialog.transient(self.window)
+        dialog.resizable(False, False)
+        dialog.grab_set()
+
+        frame = ttk.Frame(dialog, padding=16)
+        frame.grid(row=0, column=0, sticky="nsew")
+        ttk.Label(
+            frame,
+            text=(
+                f"{point_name}: Markierung mit Text nicht möglich. Text zu groß.\n\n"
+                f"{reason}\n\nWie soll fortgefahren werden?"
+            ),
+            justify="left",
+            wraplength=520,
+        ).grid(row=0, column=0, columnspan=2, sticky="w", pady=(0, 16))
+
+        def finish(action: str) -> None:
+            selected["value"] = action
+            dialog.destroy()
+
+        ttk.Button(
+            frame,
+            text="Ohne Text markieren",
+            command=lambda: finish("without_text"),
+        ).grid(row=1, column=0, padx=(0, 6), sticky="ew")
+        skip_button = ttk.Button(
+            frame,
+            text="Markierung überspringen",
+            command=lambda: finish("skip"),
+        )
+        skip_button.grid(row=1, column=1, padx=(6, 0), sticky="ew")
+        set_enter_default(dialog, skip_button)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: finish("skip"))
+        dialog.bind("<Escape>", lambda _event: finish("skip"))
+        dialog.update_idletasks()
+        x = self.window.winfo_rootx() + max((self.window.winfo_width() - dialog.winfo_width()) // 2, 0)
+        y = self.window.winfo_rooty() + max((self.window.winfo_height() - dialog.winfo_height()) // 2, 0)
+        dialog.geometry(f"+{x}+{y}")
+        self.window.wait_window(dialog)
+        return str(selected["value"])
 
     def ask_preview_action(self, result: PointReachability) -> str:
         selected_action = {"value": "cancel"}

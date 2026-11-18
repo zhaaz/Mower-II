@@ -1,3 +1,5 @@
+"""Stellt Verbindung, Einzelachsen-Homing und manuelle XYZ-Fahrten bereit."""
+
 # App/dialogs/xyz_manual_move_dialog.py
 
 from __future__ import annotations

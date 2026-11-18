@@ -1,3 +1,5 @@
+"""Stellt strukturierte GYEMS-Komponentenmeldungen für Oberfläche und Logs bereit."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

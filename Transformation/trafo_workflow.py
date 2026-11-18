@@ -1,3 +1,5 @@
+"""Führt den hardwaregestützten Transformationsablauf einschließlich Stable-Point-Aufnahmen aus."""
+
 # Transformation/trafo_workflow.py
 
 from __future__ import annotations

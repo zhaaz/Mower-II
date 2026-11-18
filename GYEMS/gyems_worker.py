@@ -1,3 +1,5 @@
+"""Verarbeitet GYEMS-Befehle im Hintergrund und veröffentlicht den Motorzustand."""
+
 from __future__ import annotations
 
 import queue

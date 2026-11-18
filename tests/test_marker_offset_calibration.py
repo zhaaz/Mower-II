@@ -3,14 +3,40 @@
 from __future__ import annotations
 
 import unittest
+from datetime import datetime
+from pathlib import Path
+from tempfile import TemporaryDirectory
 
 import numpy as np
 
+from App.dialogs.marker_offset_calibration_dialog import (
+    append_calibration_history_row,
+    append_calibration_history_text,
+    build_calibration_history_payload,
+    format_calibration_history_detail,
+)
+
 from Transformation.marker_offset_calibration import (
     compute_marker_to_reflector_offset,
+    compute_robot_reflector_helmert,
     format_offset_result,
     make_calibration_sample,
 )
+
+
+def test_robot_reflector_helmert_is_available_before_manual_measurement() -> None:
+    robot_points = np.array(
+        [[0.0, 0.0, 0.0], [100.0, 0.0, 0.0], [0.0, 100.0, 0.0], [100.0, 100.0, 0.0]]
+    )
+    translation = np.array([1200.0, -400.0, 800.0])
+    tracker_points = robot_points + translation
+
+    result = compute_robot_reflector_helmert(robot_points, tracker_points)
+
+    assert result.point_count == 4
+    assert result.rms < 1e-9
+    assert result.max_residual < 1e-9
+    assert abs(result.scale - 1.0) < 1e-12
 
 
 def rotation_matrix_z(angle_deg: float) -> np.ndarray:
@@ -292,6 +318,81 @@ class MarkerOffsetCalibrationTests(unittest.TestCase):
 
     def test_reversed_difference_reverses_offset(self) -> None:
         test_wrong_sign()
+
+    def test_central_history_appends_header_and_one_row_per_calibration(self) -> None:
+        result = compute_marker_to_reflector_offset(
+            create_test_samples(true_offset_robot=np.array([40.0, 0.0, 300.0]))
+        )
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "kalibrierhistorie.csv"
+            append_calibration_history_row(
+                path,
+                result,
+                (39.0, 0.5, 299.0),
+                timestamp=datetime(2026, 11, 10, 13, 16, 45),
+            )
+            append_calibration_history_row(
+                path,
+                result,
+                (40.0, 0.0, 300.0),
+                timestamp=datetime(2026, 11, 10, 13, 24, 3),
+            )
+
+            lines = path.read_text(encoding="utf-8").splitlines()
+
+        self.assertEqual(len(lines), 3)
+        self.assertTrue(lines[0].startswith("timestamp;previous_x_mm;"))
+        self.assertTrue(lines[1].startswith("2026-11-10T13:16:45;"))
+        self.assertTrue(lines[2].startswith("2026-11-10T13:24:03;"))
+
+    def test_text_history_appends_one_readable_line_per_calibration(self) -> None:
+        result = compute_marker_to_reflector_offset(
+            create_test_samples(true_offset_robot=np.array([40.0, 0.0, 300.0]))
+        )
+
+        with TemporaryDirectory() as directory:
+            path = Path(directory) / "kalibrierhistorie.txt"
+            append_calibration_history_text(
+                path,
+                result,
+                (39.0, 0.5, 299.0),
+                timestamp=datetime(2026, 11, 10, 13, 16, 45),
+            )
+            append_calibration_history_text(
+                path,
+                result,
+                (40.0, 0.0, 300.0),
+                timestamp=datetime(2026, 11, 10, 13, 24, 3),
+            )
+
+            lines = path.read_text(encoding="utf-8").splitlines()
+
+        self.assertEqual(len(lines), 2)
+        self.assertIn("Bisher: X=39.000000", lines[0])
+        self.assertIn("Übernommen: X=40.000000", lines[0])
+        self.assertTrue(lines[1].startswith("2026-11-10T13:24:03 |"))
+
+    def test_detail_history_contains_samples_vectors_mean_and_outlier_policy(self) -> None:
+        result = compute_marker_to_reflector_offset(
+            create_test_samples(true_offset_robot=np.array([40.0, 0.0, 300.0]))
+        )
+        payload = build_calibration_history_payload(
+            result,
+            (39.0, 0.5, 299.0),
+            timestamp=datetime(2026, 11, 17, 15, 18, 27),
+        )
+        text = format_calibration_history_detail(payload)
+
+        self.assertEqual(len(payload["samples"]), 5)
+        self.assertEqual(payload["calculation"]["sample_count"], 5)
+        self.assertFalse(payload["calculation"]["automatic_outlier_rejection"])
+        self.assertIn("deviation_from_mean_robot_mm", payload["samples"][0])
+        self.assertIn("deviation_norm_mm", payload["samples"][0])
+        self.assertIn("P1:", text)
+        self.assertIn("marker_to_reflector_robot", text)
+        self.assertIn("Mittelwert aus 5 Einzelvektoren", text)
+        self.assertIn("keine automatische Aussortierung", text)
 
 
 def main() -> None:

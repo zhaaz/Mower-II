@@ -1,3 +1,5 @@
+"""Zeigt sämtliche gespeicherten Attribute eines Absteckpunkts zur Diagnose an."""
+
 # App/dialogs/point_viewer_dialog.py
 
 from __future__ import annotations

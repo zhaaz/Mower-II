@@ -1,3 +1,5 @@
+"""Speichert den laufenden Projektzustand automatisch und absturzrobust."""
+
 from __future__ import annotations
 
 import json

@@ -1,3 +1,5 @@
+"""Verwaltet aktive Transformation, Markierebene, Werkzeugoffset und deren Gültigkeit."""
+
 # Transformation/trafo_manager.py
 
 from __future__ import annotations

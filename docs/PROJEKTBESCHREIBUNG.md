@@ -13,8 +13,15 @@
 
 # Mower II – Projektdokumentation
 
+Ergänzende Navigations- und Arbeitsdokumente:
+
+- [`MODULUEBERSICHT.md`](MODULUEBERSICHT.md) – Zuständigkeiten und Datenflüsse,
+- [`LEXIKON.md`](LEXIKON.md) – verbindliche Fachbegriffe und Codebenennungen,
+- [`ENTWICKLUNGSRICHTLINIEN.md`](ENTWICKLUNGSRICHTLINIEN.md) – Regeln für Code und Dokumentation,
+- [`TODO.md`](TODO.md) und [`ABGESCHLOSSENE_TODOS.md`](ABGESCHLOSSENE_TODOS.md) – Arbeitsstand.
+
 **Dokumenttyp:** Technische Projektbeschreibung und Betriebsübersicht  
-**Stand:** 05.11.2026<br>
+**Stand:** 18.11.2026<br>
 **Projektstatus:** Entwicklung und Erprobung  
 **Projektverantwortlich:** Andreas Wehner  
 **Organisation:** Institut für Geodäsie  
@@ -409,6 +416,24 @@ Die zuletzt im Absteckdialog gewählte Beschriftungsart (`Keine`,
 `Punktnummer` oder `Bemerkung`) wird in der Config gespeichert und beim
 nächsten Öffnen des Dialogs wiederhergestellt.
 
+Die Markierbarkeit wird dreistufig geprüft:
+
+1. Während der Wagenbewegung wird aus aktueller Trackerposition,
+   Roboterposition und Murata-Orientierung fortlaufend eine konservative
+   Live-Schätzung berechnet. Dabei muss ein die vollständige Markierungsform
+   umschließender Radius innerhalb des geschätzten Arbeitsraums liegen. Diese
+   Punkte werden nur als **voraussichtlich erreichbar** geführt.
+2. Nach einer gültigen Transformation werden Punkt und vollständige
+   Markierungsform mit Form, Größe und Winkel in Roboterkoordinaten gegen den
+   konfigurierten XY-Arbeitsraum geprüft. Nur solche Punkte erscheinen im
+   Absteckdialog als markierbar.
+3. Unmittelbar vor jedem einzelnen Markierbefehl wird die Geometrie erneut
+   geprüft und zusätzlich die tatsächlich gewählte Beschriftung berücksichtigt.
+   Passt nur der Text nicht, kann die Bedienperson **Ohne Text markieren** oder
+   **Markierung überspringen** wählen. Ein nicht vollständig passendes Symbol
+   wird ohne Bewegung übersprungen. Die Prüfung im Roboter-Treiber bleibt als
+   letzte Sicherheitsebene erhalten.
+
 ### 6.5 Testmarkierung
 
 Über **System → Testmarkierung** kann unabhängig von einer Punktliste eine
@@ -424,6 +449,29 @@ dient ausschließlich zur einmaligen Sichtprüfung und wird nicht gespeichert.
 Nach jeder Testmarkierung fährt der Worker den Stift auf `Z_TRAVEL`; dies gilt
 zentral für alle Markierungsarten und auch dann, wenn die eigentliche
 Markiergeometrie mit einem Fehler abbricht.
+
+Beim regulären Markieren wird keine unnötige Zwischenfahrt zur Punktmitte
+ausgeführt. Von `Z_TRAVEL` fährt XY direkt zum Startpunkt des ersten Strichs;
+die Form und eine optionale Beschriftung werden mit `Z_MARK` und `Z_CLEAR`
+gezeichnet. Erst für die anschließende Kontrollmessung wird die Punktmitte auf
+`Z_TRAVEL` angefahren.
+
+Die bei der Absteckung ausgeführte Markierungsform entspricht dem aktuell in
+der Config gespeicherten Standard aus der Testmarkierung. Eine ältere oder aus
+einer Punktdatei geladene Markierungskennziffer überschreibt diesen aktuellen
+Standard nicht.
+
+### 6.5.1 Temporäre Untersuchungsmarkierungen
+
+Der vorübergehende Menüpunkt **Untersuchungen → Punkte markieren...** erzeugt
+eine eingegebene Anzahl zufälliger lokaler XY-Punkte. Jeder Punkt wird vorab so
+gewählt und geometrisch geprüft, dass die aktuell konfigurierte Markierungsform
+mit Größe und Winkel vollständig im XYZ-Arbeitsraum liegt. Die Ausführung nutzt
+denselben `mark_point`-Workerbefehl wie die reguläre Absteckung und damit auch
+die konfigurierten Höhen, das optionale Z-Homing sowie die Abschlussfahrt auf
+`Z_TRAVEL`. Beschriftung, Projektpunkte, Transformation und Kontrollmessung
+werden für diese Untersuchung bewusst nicht verwendet. Die Funktion ist als
+temporäre Untersuchungsunterstützung vorgesehen und wird später wieder entfernt.
 
 Nach einer Absteckung zeigt der Dialog eine kompakte Abschlussmeldung. Bei
 vollständig erfolgreichen Kontrollmessungen werden die Punktnamen gemeinsam
@@ -446,30 +494,44 @@ Der Kalibrierablauf ist:
    muss laufen.
 2. Der Roboter fährt fünf fest definierte Kalibrierpositionen im lokalen
    Koordinatensystem an.
-3. An jeder Position zeichnet er eine beschriftete Markierung mit der doppelten
-   Standard-Markierungsgröße. Die Markierbewegung verwendet `Z_MARK`,
+3. An jeder Position zeichnet er eine beschriftete Markierung mit den in der
+   Testmarkierung gespeicherten Standardparametern für Form, Markierungsgröße
+   und Textgröße. Die Markierbewegung verwendet `Z_MARK`,
    `Z_CLEAR` und endet auf `Z_TRAVEL`.
 4. Danach fährt der Roboter nochmals auf die definierte lokale
    Kalibrierposition und der obere Reflektor wird per Stable Point im LT-System
    gemessen. So entsteht je Punkt das Paar `robot_marker`/`reflector_lt`.
 5. Nach allen fünf Punkten fährt der Roboter auf eine sichere Parkposition,
    damit der Wagen aus dem Messbereich bewegt werden kann.
-6. Die real gezeichneten Bodenmarkierungen werden nacheinander manuell mit
+6. Noch vor der manuellen Messung wird aus `robot_marker` und `reflector_lt`
+   eine vorläufige Helmert-3D-Trafo berechnet. Der Vorbereitungsdialog zeigt
+   RMS, maximale Restklaffung, Maßstab und die Restklaffung jedes Punkts.
+   Der Bediener kann abbrechen, die fünf Reflektormessungen ohne erneutes
+   Zeichnen der Markierungen wiederholen oder mit der manuellen Messung
+   fortfahren. **Weiter** ist mit Enter erreichbar.
+7. Die real gezeichneten Bodenmarkierungen werden nacheinander manuell mit
    CCR/Nest gemessen. Vom gemessenen CCR-Zentrum wird der konfigurierte
    CCR-Radius in LT-Z abgezogen; daraus entsteht `marker_lt`.
-7. Aus `robot_marker` und `reflector_lt` wird zunächst eine Helmert-3D-Trafo
+8. Aus `robot_marker` und `reflector_lt` wird die Helmert-3D-Trafo
    bestimmt. Für jeden Punkt wird anschließend
    `reflector_lt - marker_lt` nur mit Rotation und Maßstab zurück ins
    Robotersystem transformiert; eine Translation wird bei diesem Vektor nicht
    angewendet.
-8. Mittelwert, Standardabweichungen, RMS und maximale Abweichung der
+9. Mittelwert, Standardabweichungen, RMS und maximale Abweichung der
    Einzeloffsets ergeben den neuen `marker_to_reflector_robot`.
-9. Erst **Kalibrierung übernehmen** speichert den neuen Vektor in der Config.
+10. Erst **Kalibrierung übernehmen** speichert den neuen Vektor in der Config.
 
-Kalibriermarkierungen werden bewusst mit der doppelten Standard-Markierungsgröße
-gezeichnet, damit sie bei der manuellen Messung besser erkennbar sind. Eine
-übernommene Kalibrierung wird in der Config gespeichert; Ergebnisdateien liegen
-unter `data/kalibrierung/marker_offset/`.
+Eine übernommene Kalibrierung wird in der Config gespeichert; Ergebnisdateien
+liegen unter `data/kalibrierung/marker_offset/`.
+
+Die Detailhistorie unter `data/kalibrierung/historie/` enthält in JSON und TXT
+für alle fünf Punkte die Roboterposition, die Messung des oberen Reflektors,
+die manuelle Markierungsmessung, den daraus berechneten Einzelvektor sowie
+dessen Abweichungsvektor und Abstand zum Mittelwert. Der übernommene
+arithmetische Mittelwert wird zusätzlich ausdrücklich ausgewiesen. Derzeit
+findet keine automatische Ausreißeraussortierung statt: Alle fünf Vektoren
+werden gleichgewichtet verwendet; RMS, Maximum, Standardabweichungen und die
+Punktabweichungen dienen zur Beurteilung durch den Bediener.
 
 ### 6.7 Markierhöhen-Kalibrierung
 
@@ -1013,6 +1075,8 @@ MowerOperator/
     ├── punktdateien/       # importierte Absteckpunktdateien
     ├── export/             # Export und Full Export
     ├── kalibrierung/
+    │   ├── kalibrierhistorie.csv  # zentrale, tabellarische Kalibrierhistorie
+    │   ├── kalibrierhistorie.txt  # zentrale, menschenlesbare Kalibrierhistorie
     │   ├── marker_offset/  # detaillierte Arbeitsprotokolle (CSV/TXT)
     │   └── historie/       # übernommene Kalibrierungen (JSON/TXT)
     ├── projekte/
@@ -1024,7 +1088,12 @@ Der Ordner `_internal` enthält technische PyInstaller-Bestandteile und wird
 nicht manuell bearbeitet. Der Ordner `data` muss bei Sicherung, Rechnerwechsel
 und Programmaktualisierung erhalten bleiben.
 
-Eine übernommene Marker-/Reflektorkalibrierung wird zusätzlich unveränderlich
+Jede übernommene Marker-/Reflektorkalibrierung wird als eine neue Zeile in
+`data/kalibrierung/kalibrierhistorie.csv` und in die menschenlesbare
+`data/kalibrierung/kalibrierhistorie.txt` ergänzt. Beide zentralen Dateien
+enthalten Zeitpunkt, bisherigen und übernommenen Offset, Änderung sowie die
+wesentlichen Qualitätskennzahlen und ermöglichen damit den direkten Vergleich
+aller Kalibrierungen. Die derzeitigen Detailprotokolle werden zusätzlich unveränderlich
 unter `data/kalibrierung/historie/` abgelegt: als JSON mit Messwerten und
 Qualitätsdaten sowie als kompakte TXT-Zusammenfassung. Der aktive Vektor bleibt
 weiterhin ausschließlich in der Konfiguration gespeichert.

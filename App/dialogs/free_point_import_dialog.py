@@ -1,3 +1,5 @@
+"""Konfiguriert, prüft und bestätigt den freien Import tabellarischer Punkte."""
+
 from __future__ import annotations
 
 import tkinter as tk

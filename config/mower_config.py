@@ -1,3 +1,5 @@
+"""Lädt, validiert, migriert und speichert die typisierte Laufzeitkonfiguration."""
+
 # config/mower_config.py
 
 from __future__ import annotations

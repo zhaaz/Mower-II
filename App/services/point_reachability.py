@@ -1,11 +1,16 @@
+"""Prüft Absteckpunkte mit aktiver Transformation und vollständiger Markierungsform."""
+
 # App/services/point_reachability.py
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 from typing import Any, Callable, Iterable
 
 import numpy as np
+
+from App.services.marking_geometry import check_marking_geometry
 
 try:
     from Transformation.coordinate_mapper import CoordinateMapper, RobotWorkspace
@@ -101,6 +106,24 @@ def evaluate_points_reachability(
                 config=config,
             )
 
+            if reachable:
+                marker_shape = str(getattr(config.marker, "shape", "plus"))
+                marker_angle = _marker_angle_deg(trafo_manager=trafo_manager, config=config)
+                geometry = check_marking_geometry(
+                    x=robot_x,
+                    y=robot_y,
+                    shape=marker_shape,
+                    marker_size=float(getattr(config.marker, "size_mm", 10.0)),
+                    angle_deg=marker_angle,
+                    x_min=float(getattr(config.xyz, "x_min")),
+                    x_max=float(getattr(config.xyz, "x_max")),
+                    y_min=float(getattr(config.xyz, "y_min")),
+                    y_max=float(getattr(config.xyz, "y_max")),
+                )
+                if not geometry.shape_fits:
+                    reachable = False
+                    reason = f"Markierungsform passt nicht vollständig in den Arbeitsraum: {geometry.shape_reason}"
+
             if not reachable and not reason:
                 reason = mapping.message or "Zielpunkt liegt ausserhalb des Arbeitsraums"
 
@@ -143,6 +166,7 @@ def apply_reachability_to_points(results: Iterable[PointReachability]) -> None:
 
         try:
             point.reachable = result.reachable
+            point.reachability_quality = "exact" if result.reachable else "none"
         except Exception:
             pass
 
@@ -258,3 +282,18 @@ def _point_name(point: Any) -> str:
 def _debug(log: LogFunction | None, debug: bool, text: str) -> None:
     if debug and log is not None:
         log(text)
+
+
+def _marker_angle_deg(*, trafo_manager: Any, config: Any) -> float:
+    base_angle = float(getattr(config.marker, "angle_deg", 0.0))
+    if not bool(getattr(config.marker, "align_to_tracker_axes", False)):
+        return base_angle % 360.0
+    trafo = getattr(trafo_manager, "active_trafo", None)
+    rotation = getattr(trafo, "rotation", None)
+    if rotation is None:
+        return base_angle % 360.0
+    try:
+        vx, vy = float(rotation[0, 0]), float(rotation[0, 1])
+    except Exception:
+        vx, vy = float(rotation[0][0]), float(rotation[0][1])
+    return (math.degrees(math.atan2(vy, vx)) + base_angle) % 360.0

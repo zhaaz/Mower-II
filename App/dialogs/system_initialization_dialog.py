@@ -1,3 +1,5 @@
+"""Führt die geführte Initialisierung und Statusanzeige aller Komponenten aus."""
+
 # App/dialogs/system_initialization_dialog.py
 
 from __future__ import annotations
@@ -1108,4 +1110,3 @@ def _center_window(parent: tk.Misc, window: tk.Toplevel, width: int, height: int
     x = parent_x + max((parent_w - width) // 2, 0)
     y = parent_y + max((parent_h - height) // 2, 0)
     window.geometry(f"{width}x{height}+{x}+{y}")
-

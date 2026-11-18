@@ -1,3 +1,5 @@
+"""Definiert einzelne Trackermessungen und den aktuellen UDP-Empfangszustand."""
+
 # lasertracker_state.py
 
 from dataclasses import dataclass, field

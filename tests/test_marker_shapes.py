@@ -1,3 +1,5 @@
+"""Prüft Markierungsformen, Vorschaugeometrie und Worker-Fehlerbehandlung."""
+
 import unittest
 from unittest.mock import Mock, call, patch
 
@@ -50,7 +52,7 @@ class MarkerShapeTests(unittest.TestCase):
 
         robot.mark_shape("circle_point", x=10.0, y=20.0, size=40.0)
 
-        robot.mark_dot_absolute.assert_called_once_with(10.0, 20.0)
+        robot.mark_dot_absolute.assert_called_once_with(10.0, 20.0, travel_to_start=False)
         robot.mark_polyline_absolute.assert_not_called()
 
     def test_double_circle_executes_both_circle_paths(self) -> None:
@@ -74,6 +76,44 @@ class MarkerShapeTests(unittest.TestCase):
                 call(x=100.0, y=200.0, radius=16.0),
             ],
         )
+
+    def test_mark_point_moves_directly_to_first_stroke_at_z_travel(self) -> None:
+        robot = XYZRobot(port="TEST")
+        robot.z_to_travel = Mock()
+        robot.mark_shape = Mock()
+
+        robot.mark_point(x=100.0, y=200.0, size=40.0, shape="plus")
+
+        robot.z_to_travel.assert_called_once_with()
+        robot.mark_shape.assert_called_once_with(
+            shape_name="plus",
+            x=100.0,
+            y=200.0,
+            size=40.0,
+            angle_deg=0.0,
+            first_stroke_at_travel=True,
+        )
+
+    def test_first_shape_stroke_moves_at_travel_height(self) -> None:
+        robot = XYZRobot(port="TEST")
+        events: list[object] = []
+        robot.z_to_travel = Mock(side_effect=lambda: events.append("travel"))
+        robot.z_to_clear = Mock(side_effect=lambda: events.append("clear"))
+        robot.z_to_mark = Mock(side_effect=lambda: events.append("mark"))
+        robot.move_xy_travel_absolute = Mock(
+            side_effect=lambda **kwargs: events.append(("xy", kwargs["x"], kwargs["y"]))
+        )
+        robot.move_xy_mark_absolute = Mock()
+
+        robot.mark_shape(
+            "plus",
+            x=100.0,
+            y=200.0,
+            size=40.0,
+            first_stroke_at_travel=True,
+        )
+
+        self.assertEqual(events[:4], ["travel", ("xy", 80.0, 200.0), "clear", "mark"])
 
     def test_preview_uses_central_shape_and_circle_definitions(self) -> None:
         circle_point = build_preview_strokes(

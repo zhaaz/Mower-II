@@ -1,3 +1,5 @@
+"""Überführt Tracker-Absteckpunkte mithilfe der aktiven Transformation in Roboterziele."""
+
 # Transformation/coordinate_mapper.py
 
 from __future__ import annotations

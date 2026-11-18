@@ -1,3 +1,5 @@
+"""Enthält den normierten Vektorfont für mit dem Stift gezeichnete Beschriftungen."""
+
 # stroke_font.py
 
 Stroke = list[tuple[float, float]]

@@ -1,0 +1,1 @@
+"""Wiederverwendbare Oberflächenbausteine der Hauptanwendung."""

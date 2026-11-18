@@ -1,3 +1,5 @@
+"""Verarbeitet XYZ-Befehle asynchron und veröffentlicht sichere Zustandsänderungen."""
+
 # xyz_robot_worker.py
 
 import queue

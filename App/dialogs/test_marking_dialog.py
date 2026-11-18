@@ -1,3 +1,5 @@
+"""Führt Testmarkierungen aus und speichert Form-, Größen- und Textdefaults."""
+
 # App/dialogs/test_marking_dialog.py
 
 from __future__ import annotations

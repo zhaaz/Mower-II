@@ -1,3 +1,5 @@
+"""Erfasst Port und Baudrate für eine verifizierte XYZ-Verbindung."""
+
 from __future__ import annotations
 
 import tkinter as tk

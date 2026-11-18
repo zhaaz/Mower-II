@@ -1,3 +1,5 @@
+"""Prüft Einzelachsen-Homing, Zustandsfreigaben und relative XYZ-Fahrten."""
+
 import unittest
 from unittest.mock import Mock
 

@@ -1,3 +1,5 @@
+"""Prüft Tracker-UDP-Parser, Rohdatenbeobachter und Stable-Point-Aufnahme."""
+
 import unittest
 from datetime import datetime
 

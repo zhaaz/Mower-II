@@ -1,3 +1,5 @@
+"""Berechnet räumliche Helmert-Transformationen und ihre Qualitätskennzahlen."""
+
 # Transformation/helmert_3d.py
 
 from __future__ import annotations

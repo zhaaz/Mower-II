@@ -1,3 +1,5 @@
+"""Führt die Marker-/Reflektorkalibrierung aus und schreibt ihre Historie."""
+
 # App/dialogs/marker_offset_calibration_dialog.py
 
 from __future__ import annotations
@@ -26,16 +28,18 @@ from App.dialogs.dialog_keyboard import set_enter_default
 from Transformation.marker_offset_calibration import (
     MarkerOffsetCalibrationResult,
     compute_marker_to_reflector_offset,
+    compute_robot_reflector_helmert,
     format_offset_result,
     make_calibration_sample,
 )
+from Transformation.helmert_3d import Helmert3DResult
 
 
 StateGetter = Callable[[], Any]
 LogFunction = Callable[[str], None]
 FinishedCallback = Callable[[], None]
 
-DialogResult = Literal["ok", "measure", "cancel"]
+DialogResult = Literal["ok", "measure", "repeat", "cancel"]
 
 
 FONT_NORMAL = ("Segoe UI", 10)
@@ -58,12 +62,198 @@ ROBOT_POINTS: list[tuple[str, float, float, float]] = [
 PARK_X_MM = 10.0
 PARK_Y_MM = 10.0
 
+CALIBRATION_HISTORY_COLUMNS = (
+    "timestamp",
+    "previous_x_mm", "previous_y_mm", "previous_z_mm",
+    "accepted_x_mm", "accepted_y_mm", "accepted_z_mm",
+    "delta_x_mm", "delta_y_mm", "delta_z_mm", "delta_norm_mm",
+    "rms_offset_mm", "max_deviation_mm",
+    "std_x_mm", "std_y_mm", "std_z_mm",
+    "helmert_rms_mm", "helmert_max_residual_mm", "helmert_scale",
+)
+
+
+def append_calibration_history_row(
+        path: Path,
+        result: MarkerOffsetCalibrationResult,
+        previous_vector: tuple[float, float, float],
+        *,
+        timestamp: datetime | None = None,
+) -> None:
+    """Ergänzt die zentrale Kalibrierhistorie um genau eine Ergebniszeile."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = tuple(float(value) for value in result.mean_offset_robot)
+    previous = tuple(float(value) for value in previous_vector)
+    delta = tuple(current[index] - previous[index] for index in range(3))
+    created_at = timestamp or datetime.now()
+    write_header = not path.exists() or path.stat().st_size == 0
+
+    row = (
+        created_at.isoformat(timespec="seconds"),
+        *previous,
+        *current,
+        *delta,
+        float(np.linalg.norm(delta)),
+        float(result.rms_offset),
+        float(result.max_deviation),
+        *[float(value) for value in result.std_offset_robot],
+        float(result.helmert.rms),
+        float(result.helmert.max_residual),
+        float(result.helmert.scale),
+    )
+
+    with path.open("a", newline="", encoding="utf-8") as file:
+        writer = csv.writer(file, delimiter=";")
+        if write_header:
+            writer.writerow(CALIBRATION_HISTORY_COLUMNS)
+        writer.writerow(
+            [row[0], *[f"{value:.12f}" for value in row[1:]]]
+        )
+
+
+def append_calibration_history_text(
+        path: Path,
+        result: MarkerOffsetCalibrationResult,
+        previous_vector: tuple[float, float, float],
+        *,
+        timestamp: datetime | None = None,
+) -> None:
+    """Ergänzt die menschenlesbare zentrale Historie um eine kompakte Zeile."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = tuple(float(value) for value in result.mean_offset_robot)
+    previous = tuple(float(value) for value in previous_vector)
+    delta = tuple(current[index] - previous[index] for index in range(3))
+    created_at = timestamp or datetime.now()
+    line = (
+        f"{created_at.isoformat(timespec='seconds')} | "
+        f"Bisher: X={previous[0]:.6f}, Y={previous[1]:.6f}, Z={previous[2]:.6f} mm | "
+        f"Übernommen: X={current[0]:.6f}, Y={current[1]:.6f}, Z={current[2]:.6f} mm | "
+        f"Differenz: dX={delta[0]:.6f}, dY={delta[1]:.6f}, dZ={delta[2]:.6f}, "
+        f"|d|={np.linalg.norm(delta):.6f} mm | "
+        f"RMS={result.rms_offset:.6f} mm, Max={result.max_deviation:.6f} mm | "
+        f"Std: X={result.std_offset_robot[0]:.6f}, Y={result.std_offset_robot[1]:.6f}, "
+        f"Z={result.std_offset_robot[2]:.6f} mm | "
+        f"Helmert: RMS={result.helmert.rms:.6f} mm, "
+        f"Max={result.helmert.max_residual:.6f} mm, Scale={result.helmert.scale:.12f}\n"
+    )
+    with path.open("a", encoding="utf-8") as file:
+        file.write(line)
+
+
+def build_calibration_history_payload(
+        result: MarkerOffsetCalibrationResult,
+        previous_vector: tuple[float, float, float],
+        *,
+        timestamp: datetime,
+) -> dict[str, Any]:
+    """Erzeugt den vollständigen, maschinenlesbaren Detail-Historieneintrag."""
+    current = tuple(float(value) for value in result.mean_offset_robot)
+    previous = tuple(float(value) for value in previous_vector)
+    delta = tuple(current[index] - previous[index] for index in range(3))
+    samples: list[dict[str, Any]] = []
+
+    for sample, deviation_norm in zip(result.samples, result.deviation_norms):
+        if sample.offset_robot is None:
+            raise RuntimeError(f"Sample {sample.label} hat keinen offset_robot.")
+        deviation = sample.offset_robot - result.mean_offset_robot
+        samples.append(
+            {
+                "label": sample.label,
+                "robot_marker_mm": [float(value) for value in sample.robot_marker],
+                "reflector_lt_mm": [float(value) for value in sample.reflector_lt],
+                "marker_lt_mm": [float(value) for value in sample.marker_lt],
+                "offset_robot_mm": [float(value) for value in sample.offset_robot],
+                "deviation_from_mean_robot_mm": [float(value) for value in deviation],
+                "deviation_norm_mm": float(deviation_norm),
+                "used_for_mean": True,
+            }
+        )
+
+    return {
+        "timestamp": timestamp.isoformat(timespec="seconds"),
+        "calibration_type": "marker_to_reflector_offset",
+        "previous_offset_robot_mm": list(previous),
+        "accepted_offset_robot_mm": list(current),
+        "delta_to_previous_mm": list(delta),
+        "calculation": {
+            "mean_offset_robot_mm": list(current),
+            "mean_method": "arithmetic_mean_of_all_samples",
+            "sample_count": len(samples),
+            "automatic_outlier_rejection": False,
+            "note": (
+                "Alle Einzelvektoren werden gleichgewichtet verwendet. RMS, Maximum und "
+                "Punktabweichungen machen Auffälligkeiten sichtbar; es wird kein Punkt automatisch ausgeschlossen."
+            ),
+        },
+        "quality": {
+            "rms_offset_mm": float(result.rms_offset),
+            "max_deviation_mm": float(result.max_deviation),
+            "std_offset_robot_mm": [float(value) for value in result.std_offset_robot],
+            "helmert_rms_mm": float(result.helmert.rms),
+            "helmert_max_residual_mm": float(result.helmert.max_residual),
+            "helmert_scale": float(result.helmert.scale),
+        },
+        "samples": samples,
+    }
+
+
+def format_calibration_history_detail(payload: dict[str, Any]) -> str:
+    """Formatiert einen vollständigen Detail-Historieneintrag als lesbare TXT-Datei."""
+    previous = payload["previous_offset_robot_mm"]
+    current = payload["accepted_offset_robot_mm"]
+    delta = payload["delta_to_previous_mm"]
+    quality = payload["quality"]
+    calculation = payload["calculation"]
+    lines = [
+        "Marker-/Reflektorkalibrierung – Historie",
+        f"Zeit: {payload['timestamp']}",
+        "",
+        f"Bisher [mm]: X={previous[0]:.6f}, Y={previous[1]:.6f}, Z={previous[2]:.6f}",
+        f"Übernommen / Mittelwert [mm]: X={current[0]:.6f}, Y={current[1]:.6f}, Z={current[2]:.6f}",
+        f"Differenz [mm]: dX={delta[0]:.6f}, dY={delta[1]:.6f}, dZ={delta[2]:.6f}",
+        "",
+        "Einzelmessungen und berechnete Vektoren [mm]",
+    ]
+    for sample in payload["samples"]:
+        robot = sample["robot_marker_mm"]
+        reflector = sample["reflector_lt_mm"]
+        marker = sample["marker_lt_mm"]
+        offset = sample["offset_robot_mm"]
+        deviation = sample["deviation_from_mean_robot_mm"]
+        lines.extend(
+            [
+                f"{sample['label']}:",
+                f"  robot_marker: X={robot[0]:.6f}, Y={robot[1]:.6f}, Z={robot[2]:.6f}",
+                f"  reflector_lt: X={reflector[0]:.6f}, Y={reflector[1]:.6f}, Z={reflector[2]:.6f}",
+                f"  marker_lt: X={marker[0]:.6f}, Y={marker[1]:.6f}, Z={marker[2]:.6f}",
+                f"  marker_to_reflector_robot: X={offset[0]:.6f}, Y={offset[1]:.6f}, Z={offset[2]:.6f}",
+                f"  Abweichung vom Mittel: dX={deviation[0]:.6f}, dY={deviation[1]:.6f}, "
+                f"dZ={deviation[2]:.6f}, Betrag={sample['deviation_norm_mm']:.6f}",
+            ]
+        )
+    lines.extend(
+        [
+            "",
+            f"Mittelwert aus {calculation['sample_count']} Einzelvektoren [mm]: "
+            f"X={current[0]:.6f}, Y={current[1]:.6f}, Z={current[2]:.6f}",
+            "Ausreißerprüfung: keine automatische Aussortierung; alle Einzelvektoren wurden verwendet.",
+            f"RMS={quality['rms_offset_mm']:.6f} mm | Max={quality['max_deviation_mm']:.6f} mm",
+            f"Standardabweichung [mm]: X={quality['std_offset_robot_mm'][0]:.6f}, "
+            f"Y={quality['std_offset_robot_mm'][1]:.6f}, Z={quality['std_offset_robot_mm'][2]:.6f}",
+            f"Helmert RMS={quality['helmert_rms_mm']:.6f} mm | "
+            f"Max={quality['helmert_max_residual_mm']:.6f} mm | "
+            f"Scale={quality['helmert_scale']:.12f}",
+            "",
+        ]
+    )
+    return "\n".join(lines)
+
 
 @dataclass
 class DialogRequest:
     title: str
     message: str
-    mode: Literal["info", "measure"]
+    mode: Literal["info", "measure", "trafo_quality"]
     event: threading.Event
     result: DialogResult | None = None
 
@@ -333,23 +523,27 @@ class MarkerOffsetCalibrationDialog:
         self.log("3. Danach werden die markierten Punkte manuell mit CCR/Nest gemessen.")
         self.log("4. Aus beiden Messsätzen wird marker_to_reflector_robot berechnet.")
 
-        self.run_robot_mark_and_reflector_measurement()
-        self.check_abort()
+        mark_points = True
+        while True:
+            self.reflector_lt_points.clear()
+            self.run_robot_mark_and_reflector_measurement(mark_points=mark_points)
+            self.check_abort()
 
-        self.move_robot_to_park_position()
-        self.check_abort()
+            helmert = self.compute_robot_reflector_helmert()
+            self.log_robot_reflector_helmert(helmert)
 
-        response = self.show_info_dialog_and_wait(
-            title="Manuelle Messung vorbereiten",
-            message=(
-                "Alle Kalibrierpunkte wurden markiert und der obere Reflektor wurde gemessen.\n\n"
-                "Der Roboter wurde auf die Parkposition X=10 mm / Y=10 mm gefahren.\n"
-                "Der Wagen kann nun wegbewegt werden.\n\n"
-                "Im nächsten Schritt werden die Punkte P1 bis P5 manuell mit CCR/Nest gemessen."
-            ),
-        )
-        if response != "ok":
-            raise InterruptedError()
+            self.move_robot_to_park_position()
+            self.check_abort()
+
+            response = self.show_trafo_quality_dialog_and_wait(helmert)
+            if response == "repeat":
+                self.log("")
+                self.log("Roboter-/Reflektor-Transformation wird ohne erneutes Markieren wiederholt.")
+                mark_points = False
+                continue
+            if response != "ok":
+                raise InterruptedError()
+            break
 
         self.check_abort()
         self.run_manual_marker_measurements()
@@ -379,11 +573,15 @@ class MarkerOffsetCalibrationDialog:
         if not bool(getattr(state, "homed", False)):
             raise RuntimeError("XYZ-Homing wurde noch nicht durchgeführt.")
 
-    def run_robot_mark_and_reflector_measurement(self) -> None:
+    def run_robot_mark_and_reflector_measurement(self, *, mark_points: bool = True) -> None:
         self.log("")
-        self.log("=== Schritt 1: Punkte markieren und Reflektor oben messen ===")
+        if mark_points:
+            self.log("=== Schritt 1: Punkte markieren und Reflektor oben messen ===")
+        else:
+            self.log("=== Schritt 1 wiederholen: Reflektor oben erneut messen ===")
 
-        total = len(ROBOT_POINTS) * 3
+        steps_per_point = 3 if mark_points else 2
+        total = len(ROBOT_POINTS) * steps_per_point
         step = 0
 
         for label, x, y, z in ROBOT_POINTS:
@@ -404,37 +602,39 @@ class MarkerOffsetCalibrationDialog:
                 tolerance_mm=CONFIG.xyz.tolerance_mm,
             )
 
-            self.check_abort()
-            self.set_status(f"{label}: markiere Punkt.")
-            step += 1
-            self.set_progress(step, total)
-            calibration_marker_size_mm = float(CONFIG.marker.size_mm) * 2.0
-            self.log(
-                f"Markiere {label}: {CONFIG.marker.shape}, "
-                f"Kalibriergröße={calibration_marker_size_mm:.3f} mm "
-                f"(2 x Standardgröße {CONFIG.marker.size_mm:.3f} mm)"
-            )
-            z_mark_mm = float(getattr(CONFIG.marker, "z_mark_mm", 166.0))
-            z_clear_mm = float(getattr(CONFIG.marker, "z_clear_mm", z_mark_mm + 5.0))
-            z_travel_mm = float(getattr(CONFIG.marker, "z_travel_mm", z_mark_mm + 10.0))
-            self.log(
-                f"Markierhöhen: Z_MARK={z_mark_mm:.3f} mm, "
-                f"Z_CLEAR={z_clear_mm:.3f} mm, Z_TRAVEL={z_travel_mm:.3f} mm"
-            )
-            self.send_robot_command(
-                "mark_point",
-                timeout_s=180.0,
-                x=x,
-                y=y,
-                label=label,
-                marker_size=calibration_marker_size_mm,
-                marker_shape=CONFIG.marker.shape,
-                text_height=float(getattr(CONFIG.marker, "text_height_mm", 8.0)),
-                angle_deg=CONFIG.marker.angle_deg,
-                z_mark_mm=z_mark_mm,
-                z_clear_mm=z_clear_mm,
-                z_travel_mm=z_travel_mm,
-            )
+            if mark_points:
+                self.check_abort()
+                self.set_status(f"{label}: markiere Punkt.")
+                step += 1
+                self.set_progress(step, total)
+                calibration_marker_size_mm = float(CONFIG.marker.size_mm)
+                self.log(
+                    f"Markiere {label}: {CONFIG.marker.shape}, "
+                    f"Markierungsgröße={calibration_marker_size_mm:.3f} mm, "
+                    f"Textgröße={float(getattr(CONFIG.marker, 'text_height_mm', 8.0)):.3f} mm "
+                    "(Parameter der Testmarkierung)"
+                )
+                z_mark_mm = float(getattr(CONFIG.marker, "z_mark_mm", 166.0))
+                z_clear_mm = float(getattr(CONFIG.marker, "z_clear_mm", z_mark_mm + 5.0))
+                z_travel_mm = float(getattr(CONFIG.marker, "z_travel_mm", z_mark_mm + 10.0))
+                self.log(
+                    f"Markierhöhen: Z_MARK={z_mark_mm:.3f} mm, "
+                    f"Z_CLEAR={z_clear_mm:.3f} mm, Z_TRAVEL={z_travel_mm:.3f} mm"
+                )
+                self.send_robot_command(
+                    "mark_point",
+                    timeout_s=180.0,
+                    x=x,
+                    y=y,
+                    label=label,
+                    marker_size=calibration_marker_size_mm,
+                    marker_shape=CONFIG.marker.shape,
+                    text_height=float(getattr(CONFIG.marker, "text_height_mm", 8.0)),
+                    angle_deg=CONFIG.marker.angle_deg,
+                    z_mark_mm=z_mark_mm,
+                    z_clear_mm=z_clear_mm,
+                    z_travel_mm=z_travel_mm,
+                )
 
             self.check_abort()
             self.set_status(f"{label}: messe oberen Reflektor.")
@@ -451,6 +651,26 @@ class MarkerOffsetCalibrationDialog:
                 tolerance_mm=CONFIG.xyz.tolerance_mm,
             )
             self.reflector_lt_points[label] = self.capture_tracker_point(f"{label} reflector_lt")
+
+    def compute_robot_reflector_helmert(self) -> Helmert3DResult:
+        """Berechnet die sofort prüfbare Trafo aus Sollpositionen und oberem Reflektor."""
+        return compute_robot_reflector_helmert(
+            robot_points=[[x, y, z] for _, x, y, z in ROBOT_POINTS],
+            reflector_lt_points=[self.reflector_lt_points[label] for label, *_ in ROBOT_POINTS],
+            allow_scale=bool(CONFIG.transformation.allow_scale),
+            min_geometry_rank=int(CONFIG.transformation.min_geometry_rank),
+        )
+
+    def log_robot_reflector_helmert(self, helmert: Helmert3DResult) -> None:
+        """Schreibt die Zwischenqualität vor Beginn der manuellen Messungen ins Log."""
+        self.log("")
+        self.log("Zwischenergebnis Roboter-/Reflektor-Transformation:")
+        self.log(
+            f"RMS={helmert.rms:.6f} mm | Max={helmert.max_residual:.6f} mm | "
+            f"Maßstab={helmert.scale:.12f}"
+        )
+        for (label, *_), residual in zip(ROBOT_POINTS, helmert.residual_norms):
+            self.log(f"  {label}: Restklaffung={float(residual):.6f} mm")
 
     def move_robot_to_park_position(self) -> None:
         """Fährt den Roboter nach dem Markieren auf eine sichere Parkposition.
@@ -554,7 +774,11 @@ class MarkerOffsetCalibrationDialog:
                     marker_lt=self.marker_lt_points[label],
                 )
             )
-        return compute_marker_to_reflector_offset(samples)
+        return compute_marker_to_reflector_offset(
+            samples,
+            allow_scale=bool(CONFIG.transformation.allow_scale),
+            min_geometry_rank=int(CONFIG.transformation.min_geometry_rank),
+        )
 
     # --------------------------------------------------
     # Dialog handling
@@ -586,6 +810,40 @@ class MarkerOffsetCalibrationDialog:
                 break
         return request.result or "cancel"
 
+    def show_trafo_quality_dialog_and_wait(self, helmert: Helmert3DResult) -> DialogResult:
+        quality_ok = (
+            helmert.rms <= float(CONFIG.transformation.ok_rms_mm)
+            and helmert.max_residual <= float(CONFIG.transformation.ok_max_residual_mm)
+            and abs(helmert.scale - 1.0) <= float(CONFIG.transformation.max_scale_deviation)
+        )
+        residual_lines = "\n".join(
+            f"  {label}: {float(residual):.3f} mm"
+            for (label, *_), residual in zip(ROBOT_POINTS, helmert.residual_norms)
+        )
+        message = (
+            "Alle Kalibrierpunkte wurden markiert und der obere Reflektor wurde gemessen.\n"
+            "Der Roboter steht auf der Parkposition X=10 mm / Y=10 mm.\n\n"
+            "Zwischenergebnis Roboter-/Reflektor-Transformation:\n"
+            f"  Bewertung: {'GÜLTIG' if quality_ok else 'NICHT GÜLTIG'}\n"
+            f"  RMS: {helmert.rms:.3f} mm\n"
+            f"  Maximum: {helmert.max_residual:.3f} mm\n"
+            f"  Maßstab: {helmert.scale:.9f}\n"
+            "  Restklaffungen:\n"
+            f"{residual_lines}\n\n"
+            "Der Wagen kann nun wegbewegt werden. Mit Weiter beginnt die manuelle "
+            "Messung der Punkte P1 bis P5."
+        )
+        request = DialogRequest(
+            title="Manuelle Messung vorbereiten",
+            message=message,
+            mode="trafo_quality",
+            event=threading.Event(),
+        )
+        self.gui_queue.put(("dialog", request))
+        while not request.event.wait(timeout=0.1):
+            self.check_abort()
+        return request.result or "cancel"
+
     def create_info_dialog(self, request: DialogRequest) -> None:
         dialog = tk.Toplevel(self.window)
         dialog.title(request.title)
@@ -609,13 +867,15 @@ class MarkerOffsetCalibrationDialog:
 
         button_row = ttk.Frame(frame)
         button_row.grid(row=1, column=0)
-        ttk.Button(
+        continue_button = ttk.Button(
             button_row,
             text="Weiter",
             command=ok,
             width=16,
             style="Offset.TButton",
-        ).grid(row=0, column=0)
+        )
+        continue_button.grid(row=0, column=0)
+        set_enter_default(dialog, continue_button)
         dialog.protocol("WM_DELETE_WINDOW", ok)
 
     def create_measure_dialog(self, request: DialogRequest) -> None:
@@ -647,13 +907,58 @@ class MarkerOffsetCalibrationDialog:
             request.event.set()
             dialog.destroy()
 
-        ttk.Button(buttons, text="Messen", command=measure, width=16, style="Offset.TButton").grid(
-            row=0, column=0, padx=(0, 6)
+        measure_button = ttk.Button(
+            buttons, text="Messen", command=measure, width=16, style="Offset.TButton"
         )
+        measure_button.grid(row=0, column=0, padx=(0, 6))
         ttk.Button(buttons, text="Abbrechen", command=cancel, width=16, style="Offset.TButton").grid(
             row=0, column=1, padx=(6, 0)
         )
+        set_enter_default(dialog, measure_button)
         dialog.protocol("WM_DELETE_WINDOW", cancel)
+
+    def create_trafo_quality_dialog(self, request: DialogRequest) -> None:
+        dialog = tk.Toplevel(self.window)
+        dialog.title(request.title)
+        dialog.resizable(False, False)
+        dialog.transient(self.window)
+        dialog.grab_set()
+        _center_window(self.window, dialog, 640, 430)
+
+        frame = ttk.Frame(dialog, padding=14)
+        frame.grid(row=0, column=0, sticky="nsew")
+        frame.grid_columnconfigure(0, weight=1)
+        ttk.Label(
+            frame,
+            text=request.message,
+            wraplength=600,
+            justify="left",
+            style="Offset.TLabel",
+        ).grid(row=0, column=0, pady=(0, 14), sticky="ew")
+
+        def finish(result: DialogResult) -> None:
+            request.result = result
+            request.event.set()
+            dialog.destroy()
+
+        buttons = ttk.Frame(frame)
+        buttons.grid(row=1, column=0)
+        ttk.Button(
+            buttons, text="Abbrechen", command=lambda: finish("cancel"), width=18, style="Offset.TButton"
+        ).grid(row=0, column=0, padx=(0, 6))
+        ttk.Button(
+            buttons,
+            text="Transformation wiederholen",
+            command=lambda: finish("repeat"),
+            width=26,
+            style="Offset.TButton",
+        ).grid(row=0, column=1, padx=6)
+        continue_button = ttk.Button(
+            buttons, text="Weiter", command=lambda: finish("ok"), width=18, style="Offset.TButton"
+        )
+        continue_button.grid(row=0, column=2, padx=(6, 0))
+        set_enter_default(dialog, continue_button)
+        dialog.protocol("WM_DELETE_WINDOW", lambda: finish("cancel"))
 
     # --------------------------------------------------
     # Hardware helpers
@@ -865,55 +1170,43 @@ class MarkerOffsetCalibrationDialog:
             result: MarkerOffsetCalibrationResult,
             previous_vector: tuple[float, float, float],
     ) -> None:
-        """Schreibt einen unveränderlichen Historieneintrag nach Übernahme."""
-        history_dir = resolve_runtime_path(
+        """Schreibt die zentrale Historienzeile und die bisherigen Detaildateien."""
+        calibration_dir = resolve_runtime_path(
             getattr(CONFIG.paths, "calibration_results_dir", "data/kalibrierung")
-        ) / "historie"
+        )
+        history_dir = calibration_dir / "historie"
         history_dir.mkdir(parents=True, exist_ok=True)
 
         timestamp = datetime.now()
+        central_history_path = calibration_dir / "kalibrierhistorie.csv"
+        central_history_text_path = calibration_dir / "kalibrierhistorie.txt"
+        append_calibration_history_row(
+            central_history_path,
+            result,
+            previous_vector,
+            timestamp=timestamp,
+        )
+        append_calibration_history_text(
+            central_history_text_path,
+            result,
+            previous_vector,
+            timestamp=timestamp,
+        )
         stem = f"{timestamp.strftime('%Y-%m-%d_%H%M%S')}_marker_offset"
         json_path = history_dir / f"{stem}.json"
         txt_path = history_dir / f"{stem}.txt"
-        current = tuple(float(value) for value in result.mean_offset_robot)
-        delta = tuple(current[index] - previous_vector[index] for index in range(3))
-        payload = {
-            "timestamp": timestamp.isoformat(timespec="seconds"),
-            "calibration_type": "marker_to_reflector_offset",
-            "previous_offset_robot_mm": list(previous_vector),
-            "accepted_offset_robot_mm": list(current),
-            "delta_to_previous_mm": list(delta),
-            "quality": {
-                "rms_offset_mm": float(result.rms_offset),
-                "max_deviation_mm": float(result.max_deviation),
-                "std_offset_robot_mm": [float(value) for value in result.std_offset_robot],
-                "helmert_rms_mm": float(result.helmert.rms),
-                "helmert_max_residual_mm": float(result.helmert.max_residual),
-                "helmert_scale": float(result.helmert.scale),
-            },
-            "samples": [
-                {
-                    "label": sample.label,
-                    "robot_marker_mm": [float(value) for value in sample.robot_marker],
-                    "reflector_lt_mm": [float(value) for value in sample.reflector_lt],
-                    "marker_lt_mm": [float(value) for value in sample.marker_lt],
-                    "offset_robot_mm": [float(value) for value in sample.offset_robot],
-                }
-                for sample in result.samples
-            ],
-        }
-        json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
-        txt_path.write_text(
-            "Marker-/Reflektorkalibrierung – Historie\n"
-            f"Zeit: {payload['timestamp']}\n\n"
-            f"Bisher [mm]: X={previous_vector[0]:.6f}, Y={previous_vector[1]:.6f}, Z={previous_vector[2]:.6f}\n"
-            f"Übernommen [mm]: X={current[0]:.6f}, Y={current[1]:.6f}, Z={current[2]:.6f}\n"
-            f"Differenz [mm]: dX={delta[0]:.6f}, dY={delta[1]:.6f}, dZ={delta[2]:.6f}\n\n"
-            f"RMS={result.rms_offset:.6f} mm | Max={result.max_deviation:.6f} mm\n"
-            f"Helmert RMS={result.helmert.rms:.6f} mm | Max={result.helmert.max_residual:.6f} mm | Scale={result.helmert.scale:.12f}\n",
-            encoding="utf-8",
+        payload = build_calibration_history_payload(
+            result,
+            previous_vector,
+            timestamp=timestamp,
         )
-        self.log(f"Kalibrierhistorie gespeichert: {json_path.name}, {txt_path.name}")
+        json_path.write_text(json.dumps(payload, indent=2, ensure_ascii=False), encoding="utf-8")
+        txt_path.write_text(format_calibration_history_detail(payload), encoding="utf-8")
+        self.log(
+            "Zentrale Kalibrierhistorie ergänzt: "
+            f"{central_history_path.name}, {central_history_text_path.name}"
+        )
+        self.log(f"Detailhistorie gespeichert: {json_path.name}, {txt_path.name}")
 
     # --------------------------------------------------
     # Queue / state
@@ -942,6 +1235,8 @@ class MarkerOffsetCalibrationDialog:
                         self.create_info_dialog(request)
                     elif request.mode == "measure":
                         self.create_measure_dialog(request)
+                    elif request.mode == "trafo_quality":
+                        self.create_trafo_quality_dialog(request)
                 elif kind == "result_ready":
                     result: MarkerOffsetCalibrationResult = payload
                     self.update_result_display(result)

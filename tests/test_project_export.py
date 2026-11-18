@@ -1,3 +1,5 @@
+"""Prüft Standardexport, Full Export und relevante Projektdateifelder."""
+
 import tempfile
 import unittest
 from pathlib import Path

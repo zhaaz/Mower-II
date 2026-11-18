@@ -1,3 +1,5 @@
+"""Prüft Erzeugung und Wiederherstellung der automatischen Projektsicherung."""
+
 from __future__ import annotations
 
 import tempfile

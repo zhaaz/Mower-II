@@ -1,3 +1,5 @@
+"""Definiert Verbindungs-, Positions- und Diagnosezustand des GYEMS-Motors."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass

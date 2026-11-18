@@ -1,3 +1,5 @@
+"""Betreibt den Murata-Sensor im Hintergrund und stellt dessen Zustand thread-sicher bereit."""
+
 from __future__ import annotations
 
 import queue
@@ -248,4 +250,3 @@ class MurataWorker:
     def _log(self, text: str) -> None:
         if self.on_log is not None:
             self.on_log(text)
-

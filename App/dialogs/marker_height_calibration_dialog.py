@@ -1,3 +1,5 @@
+"""Bearbeitet und speichert die drei sicherheitsrelevanten Marker-Z-Höhen."""
+
 # App/dialogs/marker_height_calibration_dialog.py
 
 from __future__ import annotations

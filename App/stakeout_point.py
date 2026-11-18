@@ -1,3 +1,5 @@
+"""Definiert Absteckpunkte sowie Parser und Anzeigehilfen des Standardformats."""
+
 from __future__ import annotations
 
 import re
@@ -51,6 +53,7 @@ class StakeoutPoint:
 
     marked: bool = False
     reachable: bool = False
+    reachability_quality: str = "none"
     selected: bool = False
 
     last_robot_x: float | None = None
@@ -68,6 +71,8 @@ class StakeoutPoint:
             return "markiert"
 
         if self.reachable:
+            if self.reachability_quality == "estimated":
+                return "voraussichtlich erreichbar"
             return "erreichbar"
 
         return "offen"

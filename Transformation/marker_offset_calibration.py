@@ -1,3 +1,5 @@
+"""Berechnet und bewertet den Marker-/Reflektoroffset aus den Kalibriermessungen."""
+
 # Transformation/marker_offset_calibration.py
 
 from __future__ import annotations
@@ -59,6 +61,22 @@ class MarkerOffsetCalibrationResult:
     deviation_norms: np.ndarray
 
 
+def compute_robot_reflector_helmert(
+    robot_points: Iterable[Sequence[float]],
+    reflector_lt_points: Iterable[Sequence[float]],
+    *,
+    allow_scale: bool = True,
+    min_geometry_rank: int = 2,
+) -> Helmert3DResult:
+    """Berechnet die vor der manuellen Messung prüfbare Roboter-/Reflektor-Trafo."""
+    return estimate_helmert_3d(
+        robot_points=robot_points,
+        tracker_points=reflector_lt_points,
+        allow_scale=allow_scale,
+        min_geometry_rank=min_geometry_rank,
+    )
+
+
 def compute_marker_to_reflector_offset(
     samples: Iterable[CalibrationSample],
     *,
@@ -107,9 +125,9 @@ def compute_marker_to_reflector_offset(
     sample_list = list(samples)
     _validate_samples(sample_list)
 
-    helmert = estimate_helmert_3d(
+    helmert = compute_robot_reflector_helmert(
         robot_points=[sample.robot_marker for sample in sample_list],
-        tracker_points=[sample.reflector_lt for sample in sample_list],
+        reflector_lt_points=[sample.reflector_lt for sample in sample_list],
         allow_scale=allow_scale,
         min_geometry_rank=min_geometry_rank,
     )

@@ -1,3 +1,5 @@
+"""Prüft Abschlussmeldungen und Messstatus des Punktmarkierungsdialogs."""
+
 from __future__ import annotations
 
 import unittest

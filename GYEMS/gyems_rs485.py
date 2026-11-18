@@ -1,3 +1,5 @@
+"""Implementiert das geprüfte serielle RS485-Protokoll des GYEMS-Motors."""
+
 # gyems_rs485.py
 from __future__ import annotations
 

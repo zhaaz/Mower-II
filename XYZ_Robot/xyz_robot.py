@@ -1,3 +1,5 @@
+"""Steuert das SKR per G-Code und führt geprüfte Fahr- und Markierbewegungen aus."""
+
 # xyz_robot.py
 
 import serial
@@ -571,7 +573,8 @@ class XYZRobot:
     def mark_polyline_absolute(
             self,
             points: list[tuple[float, float]],
-            clear_after: bool = False
+            clear_after: bool = False,
+            travel_to_start: bool = False,
     ) -> None:
         """
         Markiert einen zusammenhängenden Linienzug.
@@ -590,8 +593,12 @@ class XYZRobot:
         start_x, start_y = points[0]
 
         try:
+            if travel_to_start:
+                self.z_to_travel()
+                self.move_xy_travel_absolute(x=start_x, y=start_y)
             self.z_to_clear()
-            self.move_xy_travel_absolute(x=start_x, y=start_y)
+            if not travel_to_start:
+                self.move_xy_travel_absolute(x=start_x, y=start_y)
             self.z_to_mark()
 
             for x, y in points[1:]:
@@ -603,12 +610,16 @@ class XYZRobot:
             else:
                 self.z_to_clear()
 
-    def mark_dot_absolute(self, x: float, y: float) -> None:
+    def mark_dot_absolute(self, x: float, y: float, *, travel_to_start: bool = False) -> None:
         """Setzt einen echten Punkt durch Absenken ohne XY-Bewegung."""
         self._validate_xy_points([(x, y)])
         try:
+            if travel_to_start:
+                self.z_to_travel()
+                self.move_xy_travel_absolute(x=x, y=y)
             self.z_to_clear()
-            self.move_xy_travel_absolute(x=x, y=y)
+            if not travel_to_start:
+                self.move_xy_travel_absolute(x=x, y=y)
             self.z_to_mark()
         finally:
             self.z_to_clear()
@@ -754,7 +765,8 @@ class XYZRobot:
             x: float,
             y: float,
             size: float,
-            angle_deg: float = 0.0
+            angle_deg: float = 0.0,
+            first_stroke_at_travel: bool = False,
     ) -> None:
         """
         Markiert eine definierte Markerform aus MARKER_SHAPES.
@@ -765,7 +777,7 @@ class XYZRobot:
 
         shape = MARKER_SHAPES[shape_name]
 
-        for stroke in shape:
+        for stroke_index, stroke in enumerate(shape):
             absolute_points = []
 
             for local_x, local_y in stroke:
@@ -780,9 +792,15 @@ class XYZRobot:
                 absolute_points.append((px, py))
 
             if len(absolute_points) == 1:
-                self.mark_dot_absolute(*absolute_points[0])
+                self.mark_dot_absolute(
+                    *absolute_points[0],
+                    travel_to_start=first_stroke_at_travel and stroke_index == 0,
+                )
             else:
-                self.mark_polyline_absolute(absolute_points)
+                self.mark_polyline_absolute(
+                    absolute_points,
+                    travel_to_start=first_stroke_at_travel and stroke_index == 0,
+                )
 
     def mark_point(
             self,
@@ -806,8 +824,10 @@ class XYZRobot:
         - "square_point"
         """
 
+        # Nicht zuerst zur Punktmitte fahren: Jede Form positioniert ihren
+        # ersten Strich selbst auf Z_TRAVEL/Z_CLEAR. Das vermeidet eine
+        # überflüssige XY-Zwischenfahrt vor der eigentlichen Markierung.
         self.z_to_travel()
-        self.move_xy_travel_absolute(x=x, y=y)
 
         circle_radii = MARKER_CIRCLE_RADII.get(shape, ())
         if shape == "circle_point":
@@ -819,7 +839,8 @@ class XYZRobot:
             x=x,
             y=y,
             size=size,
-            angle_deg=angle_deg
+            angle_deg=angle_deg,
+            first_stroke_at_travel=True,
         )
 
         if shape != "circle_point":

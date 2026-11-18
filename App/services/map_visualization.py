@@ -1,3 +1,5 @@
+"""Berechnet Wagen-, Werkzeug- und Arbeitsraumgeometrie für die Live-Karte."""
+
 from __future__ import annotations
 
 import math

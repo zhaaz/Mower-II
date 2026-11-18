@@ -1,3 +1,5 @@
+"""Empfängt Tracker-UDP-Daten, parst beide Formate und liefert stabile Messpunkte."""
+
 # lasertracker_receiver.py
 
 import socket

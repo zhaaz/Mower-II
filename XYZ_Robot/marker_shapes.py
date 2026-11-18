@@ -1,3 +1,5 @@
+"""Definiert sämtliche normierten Markierungsformen und zugehörigen Kreisradien."""
+
 # marker_shapes.py
 
 MarkerStroke = list[tuple[float, float]]

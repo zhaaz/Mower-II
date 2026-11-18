@@ -1,3 +1,5 @@
+"""Prüft Erkennung, Zuordnung und Validierung des freien Punktimports."""
+
 import tempfile
 import unittest
 from pathlib import Path

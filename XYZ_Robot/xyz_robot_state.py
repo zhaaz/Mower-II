@@ -1,3 +1,5 @@
+"""Definiert den gemeinsam genutzten Verbindungs-, Positions- und Homingzustand der XYZ-Achsen."""
+
 # xyz_robot_state.py
 
 from dataclasses import dataclass

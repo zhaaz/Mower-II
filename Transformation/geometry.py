@@ -1,3 +1,5 @@
+"""Enthält geometrische Grundtypen und Berechnungen für Transformation und Markierebene."""
+
 # Transformation/geometry.py
 
 from __future__ import annotations

@@ -1,3 +1,5 @@
+"""Enthält die ältere einfache JSON-Projektserialisierung für Kompatibilitätszwecke."""
+
 # App/services/project_io.py
 
 from __future__ import annotations

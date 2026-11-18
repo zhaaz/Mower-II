@@ -1,3 +1,5 @@
+"""Definiert den beobachtbaren Verbindungs-, Mess- und Driftzustand des Murata-Sensors."""
+
 from __future__ import annotations
 
 from dataclasses import dataclass
@@ -45,4 +47,3 @@ class MurataState:
         self.drift_progress = 0.0
         self.pending_drift_dps = None
         self.drift_packet_count = 0
-

@@ -1,3 +1,5 @@
+"""Zeigt die kompakte Menü- und Aktionsleiste der Hauptanwendung an."""
+
 # App/widgets/menu_band.py
 
 from __future__ import annotations

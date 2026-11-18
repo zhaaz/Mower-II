@@ -1,3 +1,5 @@
+"""Stellt einen gemeinsamen seriellen Verbindungsdialog für Komponenten bereit."""
+
 from __future__ import annotations
 
 import tkinter as tk

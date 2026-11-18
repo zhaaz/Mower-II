@@ -1,3 +1,5 @@
+"""Bietet manuelle GYEMS-Kommandos und detaillierte Motorstatusdiagnose."""
+
 # App/dialogs/gyems_diagnostic_dialog.py
 
 from __future__ import annotations
