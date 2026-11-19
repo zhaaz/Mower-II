@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import copy
+import tempfile
 import unittest
+from pathlib import Path
 from unittest.mock import patch
 
 import config.mower_config as mower_config
@@ -44,6 +46,27 @@ class ConfigReloadTests(unittest.TestCase):
         self.assertEqual(self.active_config.xyz.port, "COM77")
         self.assertEqual(self.active_config.arn.kp, 7.5)
         self.assertEqual(self.active_config.marker.size_mm, 123.0)
+
+    def test_runtime_directories_match_current_data_layout(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            data_dir = Path(directory) / "data"
+            with patch.object(mower_config, "DATA_DIR", data_dir):
+                mower_config.ensure_runtime_directories()
+
+            expected = (
+                "config",
+                "tracker",
+                "punktdateien",
+                "export",
+                "kalibrierung/marker_offset",
+                "kalibrierung/historie",
+                "projekte/autosave",
+                "logs",
+            )
+            for relative in expected:
+                self.assertTrue((data_dir / relative).is_dir(), relative)
+
+            self.assertFalse((data_dir / "messungen").exists())
 
     def test_reload_error_keeps_previous_config(self) -> None:
         previous_port = self.active_config.xyz.port

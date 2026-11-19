@@ -23,3 +23,14 @@ Tests ausführen:
 ```powershell
 .\.venv\Scripts\python.exe -m unittest discover -v
 ```
+
+Windows-EXE erzeugen:
+
+```powershell
+.\scripts\build_windows_exe.ps1
+```
+
+Die portable Einzeldatei wird als `dist\MowerOperator.exe` erstellt. Beim
+ersten Start entsteht die beschreibbare Laufzeitstruktur `data\` neben der
+EXE. Beim Aktualisieren auf einem Bedienrechner wird deshalb nur die EXE
+ersetzt; die vorhandene `data\config\mower_config.json` bleibt erhalten.

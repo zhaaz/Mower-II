@@ -82,7 +82,9 @@ Punktdatei ─> StakeoutPoint ─> Absteckdialog ─> XYZ-Worker ─> SKR/Marlin
 | `data/` | Lokale Laufzeitdaten; nicht als Quellcodebestand behandeln |
 | `tests/` | Hardwarefreie Regressionstests für zentrale Abläufe und Formate |
 | `docs/` | Projektbeschreibung, Prüfungen, TODOs, Modulkarte und Lexikon |
+| `docs/PAPER_GRUNDLAGE.md` | Verdichtete technische Grundlage für wissenschaftliche Texte zum Mower II |
 | `scripts/matlab/plot_marker_offset_history_xy.m` | Gemeinsamer XY-Vergleich beliebig vieler Marker-Offset-Historien |
+| `scripts/build_windows_exe.ps1` | Reproduzierbarer PyInstaller-Build der portablen Windows-EXE |
 
 ## Änderungsregel
 

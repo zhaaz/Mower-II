@@ -18,6 +18,7 @@ Ergänzende Navigations- und Arbeitsdokumente:
 - [`MODULUEBERSICHT.md`](MODULUEBERSICHT.md) – Zuständigkeiten und Datenflüsse,
 - [`LEXIKON.md`](LEXIKON.md) – verbindliche Fachbegriffe und Codebenennungen,
 - [`ENTWICKLUNGSRICHTLINIEN.md`](ENTWICKLUNGSRICHTLINIEN.md) – Regeln für Code und Dokumentation,
+- [`PAPER_GRUNDLAGE.md`](PAPER_GRUNDLAGE.md) – verdichtete technische Grundlage für wissenschaftliche Texte,
 - [`TODO.md`](TODO.md) und [`ABGESCHLOSSENE_TODOS.md`](ABGESCHLOSSENE_TODOS.md) – Arbeitsstand.
 
 **Dokumenttyp:** Technische Projektbeschreibung und Betriebsübersicht  
@@ -1066,7 +1067,6 @@ Die Anwendung trennt technische Programmdateien von veränderlichen Nutzdaten:
 ```text
 MowerOperator/
 ├── MowerOperator.exe
-├── _internal/
 └── data/
     ├── config/
     │   └── mower_config.json
@@ -1084,9 +1084,8 @@ MowerOperator/
     └── logs/
 ```
 
-Der Ordner `_internal` enthält technische PyInstaller-Bestandteile und wird
-nicht manuell bearbeitet. Der Ordner `data` muss bei Sicherung, Rechnerwechsel
-und Programmaktualisierung erhalten bleiben.
+Die Anwendung wird als portable Einzeldatei gebaut. Der Ordner `data` muss bei
+Sicherung, Rechnerwechsel und Programmaktualisierung erhalten bleiben.
 
 Jede übernommene Marker-/Reflektorkalibrierung wird als eine neue Zeile in
 `data/kalibrierung/kalibrierhistorie.csv` und in die menschenlesbare
@@ -1195,35 +1194,31 @@ python -m App.mower_operator_app
 
 ### 14.2 EXE erstellen
 
-PyInstaller einmalig installieren:
+PyInstaller muss in der virtuellen Projektumgebung installiert sein. Der
+reproduzierbare Build wird im Projektordner gestartet:
 
 ```powershell
-python -m pip install pyinstaller
-```
-
-Danach im Projektordner:
-
-```powershell
-.\build_mower_operator.ps1
+.\scripts\build_windows_exe.ps1
 ```
 
 Falls die lokale PowerShell-Ausführung blockiert ist:
 
 ```powershell
 Set-ExecutionPolicy -Scope Process -ExecutionPolicy Bypass
-.\build_mower_operator.ps1
+.\scripts\build_windows_exe.ps1
 ```
 
 Das Ergebnis liegt unter:
 
 ```text
-dist/MowerOperator/MowerOperator.exe
+dist/MowerOperator.exe
 ```
 
-Auf einen anderen Rechner wird immer der vollständige Ordner
-`dist/MowerOperator` kopiert, nicht nur die EXE. Beim Neubau schützt das Skript
-einen bereits vorhandenen `data`-Ordner, damit maschinenspezifische Config,
-Projekte, Messungen und Logs nicht überschrieben werden.
+Auf einen anderen Rechner wird die EXE in einen eigenen Programmordner
+kopiert. Beim ersten Start legt sie dort `data` mit Standardkonfiguration und
+Laufzeitordnern an. Bei einem Update wird nur `MowerOperator.exe` ersetzt;
+der vorhandene `data`-Ordner mit maschinenspezifischer Config, Projekten,
+Messungen und Logs bleibt unverändert erhalten.
 
 ## 15. Wartung und Versionsverwaltung
 

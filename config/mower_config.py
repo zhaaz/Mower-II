@@ -251,9 +251,11 @@ def ensure_runtime_directories() -> None:
     for relative in (
         "config",
         "tracker",
-        "messungen/kalibrierung",
-        "messungen/messplaene",
-        "projekte",
+        "punktdateien",
+        "export",
+        "kalibrierung/marker_offset",
+        "kalibrierung/historie",
+        "projekte/autosave",
         "logs",
     ):
         (DATA_DIR / relative).mkdir(parents=True, exist_ok=True)
