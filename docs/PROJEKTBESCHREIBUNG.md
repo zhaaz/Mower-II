@@ -1214,11 +1214,13 @@ Das Ergebnis liegt unter:
 dist/MowerOperator.exe
 ```
 
-Auf einen anderen Rechner wird die EXE in einen eigenen Programmordner
-kopiert. Beim ersten Start legt sie dort `data` mit Standardkonfiguration und
-Laufzeitordnern an. Bei einem Update wird nur `MowerOperator.exe` ersetzt;
-der vorhandene `data`-Ordner mit maschinenspezifischer Config, Projekten,
-Messungen und Logs bleibt unverändert erhalten.
+Beim Build wird die aktuelle `data/config/mower_config.json` in die EXE
+eingebettet und zusätzlich nach `dist/data/config/` kopiert. Beim ersten Start
+ohne externe Config übernimmt die Anwendung diesen Release-Stand. Auf einen
+anderen Rechner wird die EXE in einen eigenen Programmordner kopiert. Bei
+einem Update hat ein bereits vorhandener `data`-Ordner weiterhin Vorrang und
+bleibt mit maschinenspezifischer Config, Projekten, Messungen und Logs
+unverändert erhalten.
 
 ## 15. Wartung und Versionsverwaltung
 

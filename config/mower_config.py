@@ -235,6 +235,7 @@ def get_application_root() -> Path:
 APPLICATION_ROOT = get_application_root()
 DATA_DIR = APPLICATION_ROOT / "data"
 CONFIG_PATH = DATA_DIR / "config" / "mower_config.json"
+PACKAGED_CONFIG_PATH = Path(__file__).with_name("mower_config.json")
 CONFIG_TEMPLATE_PATH = Path(__file__).with_name("mower_config.example.json")
 
 
@@ -537,6 +538,10 @@ def validate_config(config: MowerConfig) -> None:
 def _prepare_external_config() -> None:
     ensure_runtime_directories()
     if CONFIG_PATH.exists():
+        return
+
+    if PACKAGED_CONFIG_PATH.exists():
+        shutil.copy2(PACKAGED_CONFIG_PATH, CONFIG_PATH)
         return
 
     if CONFIG_TEMPLATE_PATH.exists():

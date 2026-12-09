@@ -68,6 +68,29 @@ class ConfigReloadTests(unittest.TestCase):
 
             self.assertFalse((data_dir / "messungen").exists())
 
+    def test_packaged_config_has_priority_for_first_start(self) -> None:
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            data_dir = root / "data"
+            config_path = data_dir / "config" / "mower_config.json"
+            packaged_config = root / "packaged.json"
+            template_config = root / "template.json"
+            packaged_config.write_text('{"source": "packaged"}', encoding="utf-8")
+            template_config.write_text('{"source": "template"}', encoding="utf-8")
+
+            with (
+                patch.object(mower_config, "DATA_DIR", data_dir),
+                patch.object(mower_config, "CONFIG_PATH", config_path),
+                patch.object(mower_config, "PACKAGED_CONFIG_PATH", packaged_config),
+                patch.object(mower_config, "CONFIG_TEMPLATE_PATH", template_config),
+            ):
+                mower_config._prepare_external_config()
+
+            self.assertEqual(
+                config_path.read_text(encoding="utf-8"),
+                '{"source": "packaged"}',
+            )
+
     def test_reload_error_keeps_previous_config(self) -> None:
         previous_port = self.active_config.xyz.port
 

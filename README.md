@@ -30,7 +30,8 @@ Windows-EXE erzeugen:
 .\scripts\build_windows_exe.ps1
 ```
 
-Die portable Einzeldatei wird als `dist\MowerOperator.exe` erstellt. Beim
-ersten Start entsteht die beschreibbare Laufzeitstruktur `data\` neben der
-EXE. Beim Aktualisieren auf einem Bedienrechner wird deshalb nur die EXE
-ersetzt; die vorhandene `data\config\mower_config.json` bleibt erhalten.
+Die portable Einzeldatei wird als `dist\MowerOperator.exe` erstellt. Die
+aktuelle `data\config\mower_config.json` wird in die EXE eingebettet und
+zusätzlich nach `dist\data\config\` kopiert. Beim ersten Start ohne externe
+Config wird dieser Stand verwendet. Beim Aktualisieren auf einem Bedienrechner
+hat eine bereits vorhandene externe Config weiterhin Vorrang.
